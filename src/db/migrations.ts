@@ -1,3 +1,9 @@
+import { DEFAULT_SITE_TYPES } from "@/constants/siteTypes";
+import {
+  DEFAULT_BILL_CATALOG,
+  DEFAULT_BILL_TEMPLATES,
+  LEGACY_BILL_CATALOG_IDS,
+} from "@/constants/billCatalog";
 import { db, executeSql } from "./database";
 
 const SCHEMA_VERSION_KEY = "schema_version";
@@ -33,6 +39,29 @@ const setCurrentVersion = async (version: number): Promise<void> => {
     SCHEMA_VERSION_KEY,
     String(version),
   ]);
+};
+
+// Not re-entrant: never call a method that opens its own transaction from inside fn.
+export const inTransaction = async <T = void>(fn: () => Promise<T>): Promise<T> => {
+  await executeSql("BEGIN;");
+  try {
+    const result = await fn();
+    await executeSql("COMMIT;");
+    return result;
+  } catch (error) {
+    // SQLite may already have rolled back; keep the original error.
+    try {
+      await executeSql("ROLLBACK;");
+    } catch {}
+    throw error;
+  }
+};
+
+const addColumn = async (table: string, column: string, type: string) => {
+  const info = await executeSql<any>(`PRAGMA table_info(${table});`);
+  if (!info.rows._array.some((c: any) => c.name === column)) {
+    await executeSql(`ALTER TABLE ${table} ADD COLUMN ${column} ${type};`);
+  }
 };
 
 const runInitialSchema = async () => {
@@ -188,15 +217,90 @@ const runInitialSchema = async () => {
     "CREATE INDEX IF NOT EXISTS idx_worker_payments_month ON worker_payments (month);",
   );
 
+  // billing tables (site_income.billId + seed are added by migration 8)
+  await executeSql(
+    `CREATE TABLE IF NOT EXISTS bills (
+      id TEXT PRIMARY KEY NOT NULL,
+      siteId TEXT NOT NULL,
+      billNumber TEXT NOT NULL UNIQUE,
+      title TEXT,
+      billDate TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
+      notes TEXT,
+      pdfUri TEXT,
+      sentAt TEXT,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL,
+      FOREIGN KEY (siteId) REFERENCES sites (id) ON DELETE CASCADE
+    );`,
+  );
+  await executeSql(
+    "CREATE INDEX IF NOT EXISTS idx_bills_site_date ON bills (siteId, billDate);",
+  );
+  await executeSql(
+    `CREATE TABLE IF NOT EXISTS bill_areas (
+      id TEXT PRIMARY KEY NOT NULL,
+      billId TEXT NOT NULL,
+      name TEXT NOT NULL,
+      sortOrder INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (billId) REFERENCES bills (id) ON DELETE CASCADE
+    );`,
+  );
+  await executeSql(
+    "CREATE INDEX IF NOT EXISTS idx_bill_areas_bill ON bill_areas (billId);",
+  );
+  await executeSql(
+    `CREATE TABLE IF NOT EXISTS bill_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      billId TEXT NOT NULL,
+      areaId TEXT NOT NULL,
+      name TEXT NOT NULL,
+      unit TEXT NOT NULL,
+      qty REAL NOT NULL,
+      rate REAL NOT NULL,
+      amount REAL NOT NULL,
+      sortOrder INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (billId) REFERENCES bills (id) ON DELETE CASCADE
+    );`,
+  );
+  await executeSql(
+    "CREATE INDEX IF NOT EXISTS idx_bill_items_bill_area ON bill_items (billId, areaId);",
+  );
+  await executeSql(
+    `CREATE TABLE IF NOT EXISTS bill_catalog_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      unit TEXT NOT NULL,
+      defaultRate REAL NOT NULL DEFAULT 0,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );`,
+  );
+  await executeSql(
+    `CREATE TABLE IF NOT EXISTS bill_templates (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      sortOrder INTEGER NOT NULL DEFAULT 0
+    );`,
+  );
+  await executeSql(
+    `CREATE TABLE IF NOT EXISTS bill_template_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      templateId TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'point',
+      groupLabel TEXT,
+      sortOrder INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (templateId) REFERENCES bill_templates (id) ON DELETE CASCADE
+    );`,
+  );
+  await executeSql(
+    "CREATE INDEX IF NOT EXISTS idx_bill_template_items_template ON bill_template_items (templateId);",
+  );
+
   // seed site type defaults
-  const defaultSiteTypes: readonly { id: string; name: string }[] = [
-    { id: "site-type-interior", name: "Interior" },
-    { id: "site-type-building", name: "Building" },
-    { id: "site-type-renovation", name: "Renovation" },
-    { id: "site-type-maintenance", name: "Maintenance" },
-  ];
   const now = new Date().toISOString();
-  for (const siteType of defaultSiteTypes) {
+  for (const siteType of DEFAULT_SITE_TYPES) {
     await executeSql(
       `INSERT OR IGNORE INTO site_types (id, name, isDefault, createdAt, updatedAt)
        VALUES (?, ?, 1, ?, ?);`,
@@ -204,18 +308,12 @@ const runInitialSchema = async () => {
     );
   }
 
-  // Migration: Remove defaultHomeTab column if it exists
-  // SQLite doesn't support DROP COLUMN, so we recreate the table
-  try {
-    const checkRes = await executeSql<any>("PRAGMA table_info(app_settings);");
-    const columns = checkRes.rows?._array || [];
-    const hasDefaultHomeTab = columns.some(
-      (col: any) => col.name === "defaultHomeTab",
-    );
-
-    if (hasDefaultHomeTab) {
-      // Recreate table without defaultHomeTab
-      await executeSql(`CREATE TABLE IF NOT EXISTS app_settings_new (
+  // Remove legacy defaultHomeTab column. SQLite can't DROP COLUMN, so rebuild atomically.
+  const columns = (await executeSql<any>("PRAGMA table_info(app_settings);"))
+    .rows._array;
+  if (columns.some((col: any) => col.name === "defaultHomeTab")) {
+    await inTransaction(async () => {
+      await executeSql(`CREATE TABLE app_settings_new (
         id TEXT PRIMARY KEY NOT NULL,
         ownerName TEXT NOT NULL,
         themePreference TEXT NOT NULL,
@@ -223,18 +321,13 @@ const runInitialSchema = async () => {
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
       );`);
-
-      await executeSql(`INSERT INTO app_settings_new 
+      await executeSql(`INSERT INTO app_settings_new
         (id, ownerName, themePreference, whatsappMessageStyle, createdAt, updatedAt)
         SELECT id, ownerName, themePreference, whatsappMessageStyle, createdAt, updatedAt
         FROM app_settings;`);
-
       await executeSql(`DROP TABLE app_settings;`);
       await executeSql(`ALTER TABLE app_settings_new RENAME TO app_settings;`);
-    }
-  } catch (error) {
-    // Migration failed, but continue - table might not exist yet
-    console.warn("Migration to remove defaultHomeTab failed:", error);
+    });
   }
 
   // sync_queue (legacy table kept for backward compatibility; no longer used)
@@ -259,56 +352,150 @@ const runMigration4 = async (): Promise<void> => {
 };
 
 const runMigration5 = async (): Promise<void> => {
-  await executeSql("ALTER TABLE site_expenses ADD COLUMN category TEXT;");
-  await executeSql("ALTER TABLE site_income ADD COLUMN paymentMode TEXT;");
-  await executeSql("ALTER TABLE worker_payments ADD COLUMN paymentMode TEXT;");
+  await addColumn("site_expenses", "category", "TEXT");
+  await addColumn("site_income", "paymentMode", "TEXT");
+  await addColumn("worker_payments", "paymentMode", "TEXT");
 };
 
 const runMigration6 = async (): Promise<void> => {
-  await executeSql("ALTER TABLE site_income ADD COLUMN paymentType TEXT;");
-  await executeSql("ALTER TABLE worker_payments ADD COLUMN paymentType TEXT;");
+  await addColumn("site_income", "paymentType", "TEXT");
+  await addColumn("worker_payments", "paymentType", "TEXT");
 };
+
+const runMigration7 = async (): Promise<void> => {
+  const info = await executeSql<any>("PRAGMA table_info(attendance);");
+  if (info.rows._array.some((c: any) => c.name === "wage")) return;
+  await executeSql("ALTER TABLE attendance ADD COLUMN wage REAL;");
+  await executeSql(
+    "UPDATE attendance SET wage = (SELECT dailyWage FROM workers WHERE workers.id = attendance.workerId);",
+  );
+  await executeSql("DELETE FROM attendance WHERE status = 'absent';");
+};
+
+const runMigration8 = async (): Promise<void> => {
+  // tables are created in runInitialSchema (CREATE TABLE IF NOT EXISTS)
+  await addColumn("site_income", "billId", "TEXT");
+  await executeSql(
+    "CREATE INDEX IF NOT EXISTS idx_site_income_billId ON site_income (billId);",
+  );
+  const now = new Date().toISOString();
+  // original generic starter rows; migration 9 swaps them for the real catalogue if untouched
+  for (const id of LEGACY_BILL_CATALOG_IDS) {
+    await executeSql(
+      `INSERT OR IGNORE INTO bill_catalog_items (id, name, unit, defaultRate, createdAt, updatedAt)
+       VALUES (?, ?, 'pcs', 0, ?, ?);`,
+      [id, id.replace("bill-catalog-", ""), now, now],
+    );
+  }
+};
+
+const countRows = async (table: string): Promise<number> =>
+  (await executeSql<any>(`SELECT COUNT(*) AS n FROM ${table};`)).rows._array?.[0]?.n ?? 0;
+
+// Opt-in electrical starter pack (BillService.applyElectricalStarter); idempotent via deterministic ids.
+// Returns how many rows were actually inserted.
+export const seedBillCatalogV2 = async (): Promise<number> => {
+  const before = await countRows("bill_catalog_items");
+  const now = new Date().toISOString();
+  for (const { id, name, kind } of DEFAULT_BILL_CATALOG) {
+    await executeSql(
+      `INSERT OR IGNORE INTO bill_catalog_items (id, name, kind, unit, defaultRate, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, 0, ?, ?);`,
+      [id, name, kind, kind === "foot" ? "ft" : "point", now, now],
+    );
+  }
+  return (await countRows("bill_catalog_items")) - before;
+};
+
+// Returns how many templates were actually inserted (lines of a restored template come with it).
+export const seedBillTemplates = async (): Promise<number> => {
+  const before = await countRows("bill_templates");
+  for (const t of DEFAULT_BILL_TEMPLATES) {
+    await executeSql("INSERT OR IGNORE INTO bill_templates (id, name, sortOrder) VALUES (?, ?, ?);", [
+      t.id,
+      t.name,
+      t.sortOrder,
+    ]);
+    for (const i of t.items) {
+      await executeSql(
+        `INSERT OR IGNORE INTO bill_template_items (id, templateId, name, kind, groupLabel, sortOrder)
+         VALUES (?, ?, ?, ?, ?, ?);`,
+        [i.id, t.id, i.name, i.kind, i.groupLabel, i.sortOrder],
+      );
+    }
+  }
+  return (await countRows("bill_templates")) - before;
+};
+
+const runMigration9 = async (): Promise<void> => {
+  // bill/template tables are created in runInitialSchema (CREATE TABLE IF NOT EXISTS)
+  await addColumn("bills", "pointRate", "REAL DEFAULT 0");
+  await addColumn("bills", "footRate", "REAL DEFAULT 0");
+  await addColumn("bill_areas", "repeatCount", "INTEGER DEFAULT 1");
+  await addColumn("bill_items", "kind", "TEXT DEFAULT 'point'");
+  await addColumn("bill_items", "feet", "REAL");
+  await addColumn("bill_items", "groupLabel", "TEXT");
+  await addColumn("bill_items", "noteText", "TEXT");
+  await addColumn("bill_catalog_items", "kind", "TEXT DEFAULT 'point'");
+  await executeSql("UPDATE bill_items SET kind = 'point' WHERE kind IS NULL;");
+  // drop the first-cut generic starter rows only if the owner never edited them
+  for (const id of LEGACY_BILL_CATALOG_IDS) {
+    await executeSql("DELETE FROM bill_catalog_items WHERE id = ? AND updatedAt = createdAt;", [id]);
+  }
+  // No forced seeding: the electrical pack is opt-in. A device that already holds
+  // catalogue rows (edited first-cut data) counts as having chosen.
+  const left = await executeSql<any>("SELECT COUNT(*) AS n FROM bill_catalog_items;");
+  if ((left.rows._array?.[0]?.n ?? 0) > 0) {
+    await executeSql("INSERT OR REPLACE INTO meta (key, value) VALUES ('billStarterChosen', '1');");
+  }
+};
+
+const runMigration10 = async (): Promise<void> => {
+  await addColumn("bills", "docType", "TEXT DEFAULT 'bill'");
+  await addColumn("bills", "sourceId", "TEXT");
+  await executeSql("UPDATE bills SET docType = 'bill' WHERE docType IS NULL;");
+  // per-line rates replace bill-level rates: copy them onto lines that have none (totals unchanged)
+  await executeSql(
+    "UPDATE bill_items SET rate = COALESCE((SELECT pointRate FROM bills WHERE bills.id = bill_items.billId), 0) WHERE (rate IS NULL OR rate = 0) AND (kind = 'point' OR kind IS NULL);",
+  );
+  await executeSql(
+    "UPDATE bill_items SET rate = COALESCE((SELECT footRate FROM bills WHERE bills.id = bill_items.billId), 0) WHERE (rate IS NULL OR rate = 0) AND kind = 'foot';",
+  );
+};
+
+// Bill payments carry the bill number in their description so Income rows show which bill they paid.
+const runMigration11 = async (): Promise<void> => {
+  await executeSql(
+    "UPDATE site_income SET description = 'Payment for ' || (SELECT billNumber FROM bills WHERE bills.id = site_income.billId) WHERE billId IS NOT NULL AND (description IS NULL OR description = '') AND EXISTS (SELECT 1 FROM bills WHERE bills.id = site_income.billId);",
+  );
+};
+
+// Append new migrations here; version = index + 1.
+const MIGRATIONS: (() => Promise<void>)[] = [
+  async () => {}, // 1: initial schema (runInitialSchema)
+  runMigration2,
+  runMigration3,
+  runMigration4,
+  runMigration5,
+  runMigration6,
+  runMigration7,
+  runMigration8,
+  runMigration9,
+  runMigration10,
+  runMigration11,
+];
 
 export const runMigrations = async (): Promise<void> => {
   const currentVersion = await getCurrentVersion();
-  let targetVersion = currentVersion;
 
   // Always run initial schema - it uses CREATE TABLE IF NOT EXISTS so it's safe
-  // This ensures all tables and indexes are created with the latest schema
-  // We run it every time to catch any new tables that were added
+  // and picks up any new tables.
   await runInitialSchema();
 
-  if (currentVersion < 1) {
-    targetVersion = 1;
-  }
-
-  if (currentVersion < 2) {
-    await runMigration2();
-    targetVersion = 2;
-  }
-
-  if (currentVersion < 3) {
-    await runMigration3();
-    targetVersion = 3;
-  }
-
-  if (currentVersion < 4) {
-    await runMigration4();
-    targetVersion = 4;
-  }
-
-  if (currentVersion < 5) {
-    await runMigration5();
-    targetVersion = 5;
-  }
-
-  if (currentVersion < 6) {
-    await runMigration6();
-    targetVersion = 6;
-  }
-
-  // Update version if it changed
-  if (targetVersion !== currentVersion) {
-    await setCurrentVersion(targetVersion);
+  for (let v = currentVersion + 1; v <= MIGRATIONS.length; v += 1) {
+    await inTransaction(async () => {
+      await MIGRATIONS[v - 1]();
+      await setCurrentVersion(v);
+    });
   }
 };

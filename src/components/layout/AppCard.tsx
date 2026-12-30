@@ -4,15 +4,19 @@ import { useAppTheme } from "@/theme/ThemeProvider";
 
 type Props = PropsWithChildren<ViewProps>;
 
+// The single card base: surface1, radius lg, padding 16, elevation sm.
 export const AppCard: React.FC<Props> = ({ style, children, ...rest }) => {
   const { theme } = useAppTheme();
   return (
     <View
       style={[
         styles.base,
+        theme.elevation.sm,
         {
-          backgroundColor: theme.colors.cardBackground,
+          backgroundColor: theme.colors.surface1,
           borderColor: theme.colors.border,
+          borderRadius: theme.radius.lg,
+          padding: theme.spacing.lg,
         },
         style,
       ]}
@@ -24,9 +28,5 @@ export const AppCard: React.FC<Props> = ({ style, children, ...rest }) => {
 };
 
 const styles = StyleSheet.create({
-  base: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
-  },
+  base: { borderWidth: StyleSheet.hairlineWidth },
 });

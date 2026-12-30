@@ -1,32 +1,36 @@
 import {
   AccountStatementModal,
-  AppFilterChipGroup,
   AppButton,
-  AppChip,
-  AppChipGroup,
-  DateRangeBar,
-  AppContentContainer,
-  FilterBottomSheet,
-  FilterTriggerChip,
-  AppHeader,
+  AppCard,
   AppIcon,
-  AppInsetDivider,
   AppScreen,
-  AppSectionCard,
   AppText,
+  Avatar,
+  ChipGroup,
   ConfirmModal,
   EmptyState,
-  MonthSelector,
+  ErrorState,
+  FAB,
+  FilterBar,
+  FilterBottomSheet,
+  ListItem,
+  NewBillFab,
+  PeriodPicker,
   ProgressBar,
+  ScreenHeader,
   showError,
   showSuccess,
+  Skeleton,
+  SkeletonCard,
+  SkeletonRow,
   SiteExpenseModal,
   SiteFormModal,
+  SiteBillsTab,
   SiteIncomeModal,
   SortOptionList,
-  StatTile,
+  StatusPill,
+  SummaryCard,
   TransactionDetailModal,
-  TransactionRow,
 } from "@/components";
 import {
   EXPENSE_CATEGORIES,
@@ -42,6 +46,7 @@ import type {
   SiteType,
 } from "@/models";
 import {
+  BillRepository,
   SiteExpenseRepository,
   SiteIncomeRepository,
   SiteRepository,
@@ -51,6 +56,12 @@ import {
 } from "@/repositories";
 import { AttendanceRepository } from "@/repositories/AttendanceRepository";
 import { SiteSummaryBuilder } from "@/services";
+import {
+  filterSortRows,
+  getMonthRange,
+  getStatementPeriod,
+  type StatementScope,
+} from "@/utils/statement";
 import { useAppTheme } from "@/theme";
 import {
   buildSiteExpenseStatement,
@@ -58,20 +69,20 @@ import {
   buildSitePaymentStatement,
   openWhatsAppWithMessage,
 } from "@/utils/whatsapp";
-import {
-  addMonthsToMonthString,
-  formatMonthLabel,
-  getCurrentMonth,
-} from "@/utils/date";
-import { StackScreenProps } from "@react-navigation/stack";
+import { formatMoney } from "@/utils/formatters";
+import { formatMonthLabel, getCurrentMonth } from "@/utils/date";
+import type { ToneName } from "@/theme/theme";
+import { useFocusEffect } from "@react-navigation/native";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import { format, parseISO } from "date-fns";
 import React, { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
+  Alert,
   Linking,
+  Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
-  TouchableOpacity,
   View,
 } from "react-native";
 
@@ -81,7 +92,15 @@ type SitesStackParamList = {
 };
 
 type FinancialTab = "income" | "expenses" | "payments";
-type OperationsTab = "attendance" | "workers";
+type SectionTab = FinancialTab | "bills" | "attendance" | "workers";
+const SECTION_OPTIONS: { key: SectionTab; label: string }[] = [
+  { key: "income", label: "Income" },
+  { key: "expenses", label: "Expenses" },
+  { key: "payments", label: "Payments" },
+  { key: "bills", label: "Bills" },
+  { key: "attendance", label: "Attendance" },
+  { key: "workers", label: "Workers" },
+];
 type AttendanceWithWorker = {
   id: string;
   workerId: string;
@@ -102,6 +121,7 @@ type IncomePayload = {
   paymentMode: string | null;
   paymentType: string | null;
   description: string;
+  billId: string | null;
 };
 type ExpensePayload = {
   amount: number;
@@ -113,7 +133,6 @@ type SelectedTransaction =
   | { type: "income"; row: SiteIncome }
   | { type: "expense"; row: SiteExpense }
   | { type: "payment"; row: WorkerPaymentWithWorker };
-type StatementScope = "current" | "previous" | "allTime";
 type FinancialSortKey = "date-desc" | "date-asc" | "amount-desc" | "amount-asc";
 const FINANCIAL_SORT_OPTIONS: { key: FinancialSortKey; label: string }[] = [
   { key: "date-desc", label: "Newest first" },
@@ -138,6 +157,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
   const [siteTypes, setSiteTypes] = useState<SiteType[]>([]);
   const [allIncomeRows, setAllIncomeRows] = useState<SiteIncome[]>([]);
   const [incomeRows, setIncomeRows] = useState<SiteIncome[]>([]);
+  const [payableBills, setPayableBills] = useState<{ key: string; label: string }[]>([]);
   const [expenseRows, setExpenseRows] = useState<SiteExpense[]>([]);
   const [workerPayments, setWorkerPayments] = useState<
     WorkerPaymentWithWorker[]
@@ -148,8 +168,8 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
   const [siteWorkers, setSiteWorkers] = useState<SiteWorker[]>([]);
   const [activeFinancialTab, setActiveFinancialTab] =
     useState<FinancialTab>("income");
-  const [activeOperationsTab, setActiveOperationsTab] =
-    useState<OperationsTab>("attendance");
+  const [activeTab, setActiveTab] = useState<SectionTab>("income");
+  const [loadError, setLoadError] = useState<boolean>(false);
   const [selectedMonth, setSelectedMonth] = useState<string>(getCurrentMonth());
   const [financialSortKey, setFinancialSortKey] =
     useState<FinancialSortKey>("date-desc");
@@ -193,10 +213,12 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
     [selectedMonth],
   );
 
+  const loadRequestRef = React.useRef(0);
   const loadSiteData = React.useCallback(async (): Promise<void> => {
     if (!siteId) {
       return;
     }
+    const requestId = ++loadRequestRef.current;
     try {
       const [
         loadedSite,
@@ -207,7 +229,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
         payments,
         siteAttendanceRows,
         workersForSite,
-        loadedSummary,
+        siteBills,
       ] = await Promise.all([
         SiteRepository.getById(siteId),
         SiteTypeRepository.list(),
@@ -217,8 +239,16 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
         WorkerPaymentRepository.listBySiteAndMonth(siteId, selectedMonth),
         AttendanceRepository.listBySiteAndMonth(siteId, selectedMonth),
         AttendanceRepository.listWorkersBySite(siteId),
-        SiteSummaryBuilder.buildForMonth(siteId, selectedMonth),
+        BillRepository.listBySite(siteId),
       ]);
+      if (requestId !== loadRequestRef.current) {
+        return; // a newer month load superseded this one
+      }
+      setPayableBills(
+        siteBills
+          .filter((b) => b.docType === "bill" && b.status !== "draft")
+          .map((b) => ({ key: b.id, label: b.billNumber })),
+      );
       setSite(loadedSite);
       setSiteTypes(loadedSiteTypes);
       setAllIncomeRows(allIncome);
@@ -227,7 +257,9 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
       setWorkerPayments(payments);
       setAttendanceRows(siteAttendanceRows as AttendanceWithWorker[]);
       setSiteWorkers(workersForSite as SiteWorker[]);
-      setSummary(loadedSummary);
+      setSummary(
+        SiteSummaryBuilder.fromRows(income, expenses, payments, siteAttendanceRows),
+      );
     } finally {
       setIsLoading(false);
     }
@@ -241,12 +273,16 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
     }
   }, [loadSiteData]);
 
-  React.useEffect(() => {
-    loadSiteData().catch((error) => {
-      console.error(error);
-      showError("Could not load site details.");
-    });
-  }, [loadSiteData]);
+  // Reload on focus so payments recorded from a bill show up when coming back.
+  useFocusEffect(
+    React.useCallback(() => {
+      loadSiteData().catch((error) => {
+        console.error(error);
+        setLoadError(true);
+        showError("Could not load site details.");
+      });
+    }, [loadSiteData]),
+  );
   React.useEffect(() => {
     setFinancialModeFilter([]);
     setFinancialTypeFilter([]);
@@ -259,122 +295,46 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
     () => allIncomeRows.reduce((sum, row) => sum + row.amount, 0),
     [allIncomeRows],
   );
-  const groupedAttendance = useMemo(() => {
-    const grouped = new Map<
-      string,
-      {
-        date: string;
-        rows: AttendanceWithWorker[];
-        counts: Record<AttendanceStatus, number>;
-      }
-    >();
+  const attendanceByWorker = useMemo(() => {
+    const byWorker = new Map<string, { name: string; present: number; absent: number }>();
     attendanceRows.forEach((row) => {
+      const entry = byWorker.get(row.workerId) ?? { name: row.workerName, present: 0, absent: 0 };
       if (row.status === "absent") {
-        return;
+        entry.absent += 1;
+      } else {
+        entry.present += 1;
       }
-      if (!grouped.has(row.date)) {
-        grouped.set(row.date, {
-          date: row.date,
-          rows: [],
-          counts: { present: 0, absent: 0 },
-        });
-      }
-      const day = grouped.get(row.date);
-      if (!day) {
-        return;
-      }
-      day.rows.push(row);
-      day.counts[row.status] += 1;
+      byWorker.set(row.workerId, entry);
     });
-    return Array.from(grouped.values());
+    return Array.from(byWorker.entries()).map(([id, v]) => ({ id, ...v }));
   }, [attendanceRows]);
-  const visibleIncomeRows = useMemo(() => {
-    return [...incomeRows]
-      .filter((row) => row.date >= dateFrom && row.date <= dateTo)
-      .filter((row) =>
-        financialModeFilter.length > 0
-          ? financialModeFilter.includes(row.paymentMode ?? "")
-          : true,
-      )
-      .filter((row) =>
-        financialTypeFilter.length > 0
-          ? financialTypeFilter.includes(row.paymentType ?? "")
-          : true,
-      )
-      .sort((rowA, rowB) => {
-        if (financialSortKey === "date-asc") {
-          return rowA.date.localeCompare(rowB.date);
-        }
-        if (financialSortKey === "amount-desc") {
-          return rowB.amount - rowA.amount;
-        }
-        if (financialSortKey === "amount-asc") {
-          return rowA.amount - rowB.amount;
-        }
-        return rowB.date.localeCompare(rowA.date);
-      });
-  }, [
+  const filterOpts = {
     dateFrom,
     dateTo,
-    financialModeFilter,
-    financialSortKey,
-    financialTypeFilter,
-    incomeRows,
-  ]);
-  const visibleExpenseRows = useMemo(() => {
-    return [...expenseRows]
-      .filter((row) => row.date >= dateFrom && row.date <= dateTo)
-      .filter((row) =>
-        financialCategoryFilter.length > 0
-          ? financialCategoryFilter.includes(row.category ?? "")
-          : true,
-      )
-      .sort((rowA, rowB) => {
-        if (financialSortKey === "date-asc") {
-          return rowA.date.localeCompare(rowB.date);
-        }
-        if (financialSortKey === "amount-desc") {
-          return rowB.amount - rowA.amount;
-        }
-        if (financialSortKey === "amount-asc") {
-          return rowA.amount - rowB.amount;
-        }
-        return rowB.date.localeCompare(rowA.date);
-      });
-  }, [dateFrom, dateTo, expenseRows, financialCategoryFilter, financialSortKey]);
-  const visibleWorkerPayments = useMemo(() => {
-    return [...workerPayments]
-      .filter((row) => row.date >= dateFrom && row.date <= dateTo)
-      .filter((row) =>
-        financialModeFilter.length > 0
-          ? financialModeFilter.includes(row.paymentMode ?? "")
-          : true,
-      )
-      .filter((row) =>
-        financialTypeFilter.length > 0
-          ? financialTypeFilter.includes(row.paymentType ?? "")
-          : true,
-      )
-      .sort((rowA, rowB) => {
-        if (financialSortKey === "date-asc") {
-          return rowA.date.localeCompare(rowB.date);
-        }
-        if (financialSortKey === "amount-desc") {
-          return rowB.amount - rowA.amount;
-        }
-        if (financialSortKey === "amount-asc") {
-          return rowA.amount - rowB.amount;
-        }
-        return rowB.date.localeCompare(rowA.date);
-      });
-  }, [
-    dateFrom,
-    dateTo,
-    financialModeFilter,
-    financialSortKey,
-    financialTypeFilter,
-    workerPayments,
-  ]);
+    sortKey: financialSortKey,
+    modes: financialModeFilter,
+    types: financialTypeFilter,
+  };
+  const visibleIncomeRows = useMemo(
+    () => filterSortRows(incomeRows, filterOpts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [incomeRows, dateFrom, dateTo, financialSortKey, financialModeFilter, financialTypeFilter],
+  );
+  const visibleExpenseRows = useMemo(
+    () =>
+      filterSortRows(expenseRows, {
+        dateFrom,
+        dateTo,
+        sortKey: financialSortKey,
+        categories: financialCategoryFilter,
+      }),
+    [expenseRows, dateFrom, dateTo, financialSortKey, financialCategoryFilter],
+  );
+  const visibleWorkerPayments = useMemo(
+    () => filterSortRows(workerPayments, filterOpts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workerPayments, dateFrom, dateTo, financialSortKey, financialModeFilter, financialTypeFilter],
+  );
   const activeFilterCount: number = useMemo(() => {
     const activeSortCount: number = financialSortKey === "date-desc" ? 0 : 1;
     const activeDateCount: number =
@@ -403,6 +363,12 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
     selectedMonthRange.startDate,
   ]);
 
+  // A tied bill shows up in the note ("Payment for B-2026-002"), same as payments recorded from the bill.
+  const incomeNote = (p: IncomePayload): string | null => {
+    const bill = payableBills.find((b) => b.key === p.billId)?.label;
+    return [bill && `Payment for ${bill}`, p.description].filter(Boolean).join(" · ") || null;
+  };
+
   const handleSaveIncome = async (payload: IncomePayload): Promise<void> => {
     try {
       const now = new Date().toISOString();
@@ -413,7 +379,8 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
           month: payload.date.slice(0, 7),
           paymentMode: payload.paymentMode,
           paymentType: payload.paymentType,
-          description: payload.description || null,
+          description: incomeNote(payload),
+          billId: payload.billId,
           updatedAt: now,
         });
         showSuccess("Income updated.");
@@ -426,7 +393,8 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
           month: payload.date.slice(0, 7),
           paymentMode: payload.paymentMode,
           paymentType: payload.paymentType,
-          description: payload.description || null,
+          description: incomeNote(payload),
+          billId: payload.billId,
           createdAt: now,
           updatedAt: now,
         });
@@ -620,12 +588,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
       if (!site) {
         return "Could not load statement.";
       }
-      const targetMonth =
-        scope === "previous"
-          ? addMonthsToMonthString(selectedMonth, -1)
-          : selectedMonth;
-      const period =
-        scope === "allTime" ? "All time" : formatMonthLabel(targetMonth);
+      const { targetMonth, period } = getStatementPeriod(scope, selectedMonth);
       if (activeFinancialTab === "income") {
         const rows =
           scope === "current"
@@ -698,384 +661,351 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
     }
   };
 
+  const handleRetry = (): void => {
+    setLoadError(false);
+    setIsLoading(true);
+    loadSiteData().catch((error) => {
+      console.error(error);
+      setLoadError(true);
+      setIsLoading(false);
+      showError("Could not load site details.");
+    });
+  };
+  const handleBack = (): void => navigation.goBack();
+  const handleCall = (): void => {
+    handleCallClient().catch((error) => {
+      console.error(error);
+      showError("Could not open phone app.");
+    });
+  };
+  const handleOverflow = (): void => {
+    Alert.alert("Site options", undefined, [
+      { text: "Send statement", onPress: () => setIsStatementModalVisible(true) },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
+
   if (isLoading) {
     return (
       <AppScreen>
-        <AppContentContainer>
-          <AppHeader
-            title="Site"
-            leftIconName="back"
-            onLeftPress={() => navigation.goBack()}
-          />
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={theme.colors.primary} />
-          </View>
-        </AppContentContainer>
+        <ScreenHeader title="Site" onBack={handleBack} />
+        <View style={{ padding: theme.spacing.lg, rowGap: theme.spacing.lg }}>
+          <SkeletonCard />
+          <Skeleton height={40} radius={theme.radius.pill} />
+          {[0, 1, 2, 3].map((key) => (
+            <SkeletonRow key={key} />
+          ))}
+        </View>
       </AppScreen>
     );
   }
   if (!site) {
     return (
       <AppScreen>
-        <AppContentContainer>
-          <AppHeader
-            title="Site"
-            leftIconName="back"
-            onLeftPress={() => navigation.goBack()}
+        <ScreenHeader title="Site" onBack={handleBack} />
+        <ErrorState
+          title={loadError ? "Could not load site" : "Site not found"}
+          message={
+            loadError
+              ? "Check your connection and try again."
+              : "This site may have been deleted."
+          }
+          onRetry={loadError ? handleRetry : undefined}
+        />
+        {loadError ? null : (
+          <AppButton
+            title="Go back"
+            variant="secondary"
+            onPress={handleBack}
+            style={{ alignSelf: "center" }}
           />
-          <AppText>Site not found.</AppText>
-        </AppContentContainer>
+        )}
       </AppScreen>
     );
   }
 
+  const isTransactionTab =
+    activeTab === "income" || activeTab === "expenses" || activeTab === "payments";
+  const sortLabel =
+    FINANCIAL_SORT_OPTIONS.find((option) => option.key === financialSortKey)?.label ?? "";
+  const profitTone = summary.profitOrLoss >= 0 ? "success" : "error";
+  const hasContract = site.contractAmount != null && site.contractAmount > 0;
+  const rowDate = (iso: string): string => format(parseISO(iso), "dd MMM");
+  const monthName = formatMonthLabel(selectedMonth);
+  const emptyFor = (
+    totalRows: number,
+    title: string,
+    message: string,
+    icon: "money" | "workers",
+  ): React.ReactNode =>
+    totalRows === 0 ? (
+      <EmptyState variant="no-data" iconName={icon} title={title} message={message} />
+    ) : (
+      <EmptyState
+        variant="no-results"
+        title="No entries match"
+        message="Try a different date range or clear the filters."
+        onClearFilters={handleResetFinancialFilters}
+      />
+    );
+  const rowGap = { height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border };
+
   return (
-    <AppScreen
-      scroll
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefreshing}
-          onRefresh={() => {
-            handleRefresh().catch((error) => {
-              console.error(error);
-              showError("Could not refresh site details.");
-            });
-          }}
-          tintColor={theme.colors.primary}
-        />
-      }
-    >
-      <AppContentContainer>
-        <AppHeader
-          title={site.name}
-          leftIconName="back"
-          onLeftPress={() => navigation.goBack()}
-          rightActions={[
-            {
-              icon: "edit",
-              onPress: () => setIsSiteEditModalVisible(true),
-            },
-            {
-              icon: "phone",
-              onPress: () => {
-                handleCallClient().catch((error) => {
-                  console.error(error);
-                  showError("Could not open phone app.");
-                });
-              },
-            },
-          ]}
-        />
-        <AppSectionCard title="Summary">
-          <View style={styles.summaryTopRow}>
-            <View style={styles.contractBlock}>
-              <AppText variant="caption" tone="secondary">
-                Contract amount
-              </AppText>
-              <AppText variant="subtitle" weight="semibold">
-                {site.contractAmount ? `Rs ${site.contractAmount}` : "Not set"}
-              </AppText>
-            </View>
-            <AppChip
-              label={getSiteStatusLabel(site.status)}
-              variant="status"
-              tone={getSiteStatusTone(site.status)}
-            />
-          </View>
-          {site.contractAmount && site.contractAmount > 0 && (
-            <View style={styles.progressWrap}>
+    <AppScreen>
+      <ScreenHeader
+        title={site.name}
+        onBack={handleBack}
+        actions={[
+          { icon: "phone", onPress: handleCall, accessibilityLabel: "Call client" },
+          {
+            icon: "edit",
+            onPress: () => setIsSiteEditModalVisible(true),
+            accessibilityLabel: "Edit site",
+          },
+        ]}
+        onOverflowPress={handleOverflow}
+      />
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: theme.spacing.xxxl * 2 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={() => {
+              handleRefresh().catch((error) => {
+                console.error(error);
+                showError("Could not refresh site details.");
+              });
+            }}
+            tintColor={theme.colors.primary}
+          />
+        }
+      >
+        <View style={{ paddingHorizontal: theme.spacing.lg, rowGap: theme.spacing.md }}>
+          <SummaryCard
+            variant="hero"
+            label={
+              selectedMonth === getCurrentMonth()
+                ? "Profit / Loss this month"
+                : `Profit / Loss, ${monthName}`
+            }
+            value={formatMoney(summary.profitOrLoss)}
+            tone={profitTone}
+            stats={[
+              { label: "Income", value: formatMoney(summary.totalIncome) },
+              { label: "Expenses", value: formatMoney(summary.totalExpenses) },
+              { label: "Worker payments", value: formatMoney(summary.totalWorkerPayments) },
+            ]}
+          />
+          {hasContract ? (
+            <AppCard>
               <ProgressBar
-                label="Income collected"
+                label={`Received ${formatMoney(allTimeIncome)} of ${formatMoney(site.contractAmount)}`}
                 current={allTimeIncome}
-                goal={site.contractAmount}
+                goal={site.contractAmount ?? 0}
+                formatValue={formatMoney}
                 tint={theme.colors.success}
               />
-            </View>
-          )}
-          <MonthSelector month={selectedMonth} onChange={setSelectedMonth} />
-          <View style={styles.clientRow}>
-            <AppText variant="body" weight="semibold">
-              {site.clientName}
-            </AppText>
-            {!!site.clientPhone && (
-              <TouchableOpacity
-                style={styles.clientPhoneRow}
-                onPress={() => {
-                  handleCallClient().catch((error) => {
-                    console.error(error);
-                    showError("Could not open phone app.");
-                  });
-                }}
+            </AppCard>
+          ) : null}
+          <View style={{ rowGap: theme.spacing.xs }}>
+            <View style={[styles.infoRow, { columnGap: theme.spacing.md }]}>
+              <StatusPill
+                label={getSiteStatusLabel(site.status)}
+                tone={getSiteStatusTone(site.status)}
+                dot
+              />
+              <Pressable
+                style={styles.clientPress}
+                disabled={!site.clientPhone}
+                onPress={handleCall}
+                accessibilityRole={site.clientPhone ? "button" : undefined}
+                accessibilityLabel={`Client: ${site.clientName}${site.clientPhone ? ", tap to call" : ""}`}
               >
-                <AppIcon
-                  name="phone"
-                  size={14}
-                  color={theme.colors.textSecondary}
-                />
-                <AppText variant="caption" tone="secondary">
-                  {site.clientPhone}
+                <AppText variant="caption" tone={site.clientPhone ? "link" : "secondary"} numberOfLines={1}>
+                  {`Client: ${site.clientName}`}
                 </AppText>
-              </TouchableOpacity>
-            )}
-          </View>
-          <View style={styles.summaryGrid}>
-            <StatTile
-              label="Income"
-              value={`Rs ${summary.totalIncome}`}
-              icon="money"
-              tint={theme.colors.success}
-              style={styles.summaryTile}
-            />
-            <StatTile
-              label="Expenses"
-              value={`Rs ${summary.totalExpenses}`}
-              icon="money"
-              tint={theme.colors.error}
-              style={styles.summaryTile}
-            />
-            <StatTile
-              label="Worker payments"
-              value={`Rs ${summary.totalWorkerPayments}`}
-              icon="workers"
-              tint={theme.colors.warning}
-              style={styles.summaryTile}
-            />
-            <StatTile
-              label="Profit/Loss"
-              value={`Rs ${summary.profitOrLoss}`}
-              icon="insights"
-              tint={
-                summary.profitOrLoss < 0
-                  ? theme.colors.error
-                  : theme.colors.primary
-              }
-              style={styles.summaryTile}
-            />
-          </View>
-        </AppSectionCard>
-        <AppSectionCard title="Financials">
-          <AppChipGroup
-            value={activeFinancialTab}
-            onChange={(key: string) =>
-              setActiveFinancialTab(key as FinancialTab)
-            }
-            chipAccessibilityRole="tab"
-            chipLabelPrefix="Financial tab"
-            options={[
-              { key: "income", label: "Income" },
-              { key: "expenses", label: "Expenses" },
-              { key: "payments", label: "Payments" },
-            ]}
-            style={styles.tabGroup}
-          />
-          <View style={styles.actions}>
-            {activeFinancialTab === "income" && (
-              <AppButton
-                title="Add income"
-                size="sm"
-                onPress={handleOpenIncomeModal}
-              />
-            )}
-            {activeFinancialTab === "expenses" && (
-              <AppButton
-                title="Add expense"
-                size="sm"
-                onPress={handleOpenExpenseModal}
-              />
-            )}
-            {activeFinancialTab === "payments" && (
-              <AppText variant="caption" tone="secondary">
-                Add worker payments from each worker detail screen.
+                {site.clientPhone ? (
+                  <AppIcon name="phone" size={14} color={theme.colors.primary} />
+                ) : null}
+              </Pressable>
+            </View>
+            {site.address ? (
+              <AppText variant="caption" tone="secondary" numberOfLines={2}>
+                {site.address}
               </AppText>
-            )}
+            ) : null}
           </View>
-          <View style={styles.statementAction}>
-            <AppButton
-              title="Send statement"
-              variant="secondary"
-              size="sm"
-              iconLeft={
-                <AppIcon name="statement" size={14} color={theme.colors.primary} />
-              }
-              onPress={() => setIsStatementModalVisible(true)}
-            />
-            <FilterTriggerChip
-              onPress={() => setIsFilterSheetVisible(true)}
-              activeCount={activeFilterCount}
-              label="Filters"
-            />
-          </View>
-          {activeFinancialTab === "income" &&
-            (visibleIncomeRows.length > 0 ? (
-              visibleIncomeRows.map((row, index) => (
-                <View key={row.id}>
-                  <TransactionRow
-                    type="income"
-                    amount={row.amount}
-                    date={row.date}
-                    badge={[row.paymentMode, row.paymentType]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    description={row.description}
-                    onPress={() =>
-                      handleOpenTransactionDetails({ type: "income", row })
-                    }
-                  />
-                  {index < visibleIncomeRows.length - 1 && (
-                    <AppInsetDivider inset={0} />
-                  )}
-                </View>
-              ))
-            ) : (
-              <EmptyState
-                title="No income entries found"
-                message="Try changing sort or filters, or add income entries."
-                iconName="money"
-              />
-            ))}
-          {activeFinancialTab === "expenses" &&
-            (visibleExpenseRows.length > 0 ? (
-              visibleExpenseRows.map((row, index) => (
-                <View key={row.id}>
-                  <TransactionRow
-                    type="expense"
-                    amount={row.amount}
-                    date={row.date}
-                    badge={row.category}
-                    description={row.description}
-                    onPress={() =>
-                      handleOpenTransactionDetails({ type: "expense", row })
-                    }
-                  />
-                  {index < visibleExpenseRows.length - 1 && (
-                    <AppInsetDivider inset={0} />
-                  )}
-                </View>
-              ))
-            ) : (
-              <EmptyState
-                title="No expense entries found"
-                message="Try changing sort or filters, or add expense entries."
-                iconName="money"
-              />
-            ))}
-          {activeFinancialTab === "payments" &&
-            (visibleWorkerPayments.length > 0 ? (
-              visibleWorkerPayments.map((row, index) => (
-                <View key={row.id}>
-                  <TransactionRow
-                    type="payment"
-                    amount={row.amount}
-                    date={row.date}
-                    badge={[row.paymentMode, row.paymentType]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    description={row.description}
-                    workerName={row.workerName}
-                    onPress={() =>
-                      handleOpenTransactionDetails({ type: "payment", row })
-                    }
-                  />
-                  {index < visibleWorkerPayments.length - 1 && (
-                    <AppInsetDivider inset={0} />
-                  )}
-                </View>
-              ))
-            ) : (
-              <EmptyState
-                title="No payment entries found"
-                message="Try changing sort or filters, or add worker payments."
-                iconName="workers"
-              />
-            ))}
-        </AppSectionCard>
-        <AppSectionCard title="Operations">
-          <AppChipGroup
-            value={activeOperationsTab}
-            onChange={(key: string) =>
-              setActiveOperationsTab(key as OperationsTab)
+          {activeTab === "bills" ? (
+            <AppText variant="caption" tone="secondary">
+              Bills are not filtered by month.
+            </AppText>
+          ) : (
+            <PeriodPicker mode="month" month={selectedMonth} onChange={setSelectedMonth} />
+          )}
+        </View>
+        <ChipGroup
+          value={activeTab}
+          onChange={(key: string) => {
+            setActiveTab(key as SectionTab);
+            if (key === "income" || key === "expenses" || key === "payments") {
+              setActiveFinancialTab(key);
             }
-            chipAccessibilityRole="tab"
-            chipLabelPrefix="Operations tab"
-            options={[
-              { key: "attendance", label: "Attendance" },
-              { key: "workers", label: "Workers" },
-            ]}
-            style={styles.tabGroup}
+          }}
+          chipAccessibilityRole="tab"
+          chipLabelPrefix="Section"
+          options={SECTION_OPTIONS}
+          containerStyle={{ marginTop: theme.spacing.md }}
+          style={{ paddingHorizontal: theme.spacing.lg }}
+        />
+        {isTransactionTab ? (
+          <FilterBar
+            style={{ marginTop: theme.spacing.md }}
+            contentStyle={{ paddingHorizontal: theme.spacing.lg }}
+            sortLabel={sortLabel}
+            onSortPress={() => setIsFilterSheetVisible(true)}
+            filterCount={activeFilterCount}
+            onFiltersPress={() => setIsFilterSheetVisible(true)}
           />
-          {activeOperationsTab === "attendance" &&
-            (groupedAttendance.length > 0 ? (
-              groupedAttendance.map((group, groupIndex) => (
-                <View key={group.date}>
-                  <View style={styles.attendanceGroupHeader}>
-                    <AppText variant="body" weight="semibold">
-                      {format(parseISO(group.date), "EEE, dd MMM yyyy")}
-                    </AppText>
-                    {/* <AppText variant="caption" tone="secondary">
-                      P {group.counts.present} | A {group.counts.absent}
-                    </AppText> */}
-                  </View>
-                  {group.rows.map((row, index) => (
-                    <View key={row.id} style={styles.attendanceItem}>
-                      <AppText variant="caption">{row.workerName}</AppText>
-                      <AppChip
-                        label={getAttendanceStatusLabel(row.status)}
-                        variant="status"
-                        tone={getAttendanceStatusTone(row.status)}
-                      />
-                      {index < group.rows.length - 1 && (
-                        <AppInsetDivider inset={0} />
-                      )}
-                    </View>
-                  ))}
-                  {groupIndex < groupedAttendance.length - 1 && (
-                    <AppInsetDivider inset={0} />
-                  )}
-                </View>
+        ) : null}
+        <View style={{ marginTop: theme.spacing.md }}>
+          {activeTab === "bills" ? (
+            <SiteBillsTab siteId={siteId} navigation={navigation} />
+          ) : null}
+          {activeTab === "payments" ? (
+            <AppText
+              variant="caption"
+              tone="secondary"
+              style={{ paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.sm }}
+            >
+              Add worker payments from each worker&apos;s page.
+            </AppText>
+          ) : null}
+          {activeTab === "income" &&
+            (visibleIncomeRows.length > 0
+              ? visibleIncomeRows.map((row, index) => (
+                  <React.Fragment key={row.id}>
+                    {index > 0 ? <View style={rowGap} /> : null}
+                    <ListItem
+                      title={row.description || "Income"}
+                      subtitle={[rowDate(row.date), row.paymentMode, row.paymentType]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      value={formatMoney(row.amount)}
+                      valueTone="success"
+                      onPress={() => handleOpenTransactionDetails({ type: "income", row })}
+                    />
+                  </React.Fragment>
+                ))
+              : emptyFor(
+                  incomeRows.length,
+                  "No income yet",
+                  `No income recorded for ${monthName}. Tap + Income to add the first one.`,
+                  "money",
+                ))}
+          {activeTab === "expenses" &&
+            (visibleExpenseRows.length > 0
+              ? visibleExpenseRows.map((row, index) => (
+                  <React.Fragment key={row.id}>
+                    {index > 0 ? <View style={rowGap} /> : null}
+                    <ListItem
+                      title={row.description || row.category || "Expense"}
+                      subtitle={[rowDate(row.date), row.category].filter(Boolean).join(" · ")}
+                      value={formatMoney(row.amount)}
+                      onPress={() => handleOpenTransactionDetails({ type: "expense", row })}
+                    />
+                  </React.Fragment>
+                ))
+              : emptyFor(
+                  expenseRows.length,
+                  "No expenses yet",
+                  `No expenses recorded for ${monthName}. Tap + Expense to add the first one.`,
+                  "money",
+                ))}
+          {activeTab === "payments" &&
+            (visibleWorkerPayments.length > 0
+              ? visibleWorkerPayments.map((row, index) => (
+                  <React.Fragment key={row.id}>
+                    {index > 0 ? <View style={rowGap} /> : null}
+                    <ListItem
+                      title={row.workerName}
+                      subtitle={[rowDate(row.date), row.paymentMode, row.paymentType, row.description]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      leading={<Avatar name={row.workerName} />}
+                      value={formatMoney(row.amount)}
+                      onPress={() => handleOpenTransactionDetails({ type: "payment", row })}
+                    />
+                  </React.Fragment>
+                ))
+              : emptyFor(
+                  workerPayments.length,
+                  "No worker payments",
+                  `No payments to workers on this site in ${monthName}.`,
+                  "workers",
+                ))}
+          {activeTab === "attendance" &&
+            (attendanceByWorker.length > 0 ? (
+              attendanceByWorker.map((w, index) => (
+                <React.Fragment key={w.id}>
+                  {index > 0 ? <View style={rowGap} /> : null}
+                  <ListItem
+                    title={w.name}
+                    leading={<Avatar name={w.name} />}
+                    subtitle={`${w.present} ${w.present === 1 ? "day" : "days"} present${
+                      w.absent > 0 ? `, ${w.absent} absent` : ""
+                    }`}
+                  />
+                </React.Fragment>
               ))
             ) : (
               <EmptyState
-                title="No attendance entries"
-                message="No attendance records for this month."
+                variant="no-data"
                 iconName="attendance"
+                title="No attendance yet"
+                message={`No attendance marked on this site in ${monthName}.`}
               />
             ))}
-          {activeOperationsTab === "workers" &&
+          {activeTab === "workers" &&
             (siteWorkers.length > 0 ? (
               siteWorkers.map((worker, index) => (
-                <View key={worker.id}>
-                  <View style={styles.siteWorkerRow}>
-                    <View style={styles.siteWorkerAvatar}>
-                      <AppText variant="caption" weight="semibold">
-                        {worker.name.charAt(0).toUpperCase()}
-                      </AppText>
-                    </View>
-                    <View style={styles.siteWorkerInfo}>
-                      <AppText variant="body" weight="semibold">
-                        {worker.name}
-                      </AppText>
-                      <AppText variant="caption" tone="secondary">
-                        {worker.phone}
-                      </AppText>
-                    </View>
-                    <AppText variant="caption" tone="secondary">
-                      Rs {worker.dailyWage}
-                    </AppText>
-                  </View>
-                  {index < siteWorkers.length - 1 && (
-                    <AppInsetDivider inset={0} />
-                  )}
-                </View>
+                <React.Fragment key={worker.id}>
+                  {index > 0 ? <View style={rowGap} /> : null}
+                  <ListItem
+                    title={worker.name}
+                    subtitle={worker.phone}
+                    leading={<Avatar name={worker.name} />}
+                    value={`${formatMoney(worker.dailyWage)} / day`}
+                  />
+                </React.Fragment>
               ))
             ) : (
               <EmptyState
-                title="No workers found"
-                message="No workers have attendance records for this site yet."
+                variant="no-data"
                 iconName="workers"
+                title="No workers yet"
+                message="Workers appear here once attendance is marked for this site."
               />
             ))}
-        </AppSectionCard>
-      </AppContentContainer>
+        </View>
+      </ScrollView>
+      {activeTab === "income" ? (
+        <FAB
+          label="Income"
+          extended
+          icon={<AppIcon name="add" size={22} color={theme.colors.onPrimary} />}
+          onPress={handleOpenIncomeModal}
+        />
+      ) : null}
+      {activeTab === "bills" ? <NewBillFab siteId={siteId} navigation={navigation} /> : null}
+      {activeTab === "expenses" ? (
+        <FAB
+          label="Expense"
+          extended
+          icon={<AppIcon name="add" size={22} color={theme.colors.onPrimary} />}
+          onPress={handleOpenExpenseModal}
+        />
+      ) : null}
       <SiteFormModal
         visible={isSiteEditModalVisible}
         site={site}
@@ -1094,9 +1024,11 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
                 paymentMode: editingIncome.paymentMode ?? null,
                 paymentType: editingIncome.paymentType ?? null,
                 description: editingIncome.description ?? null,
+                billId: editingIncome.billId ?? null,
               }
             : null
         }
+        billOptions={payableBills}
         onSave={handleSaveIncome}
       />
       <SiteExpenseModal
@@ -1159,7 +1091,8 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
           onChange={(key: string) => setFinancialSortKey(key as FinancialSortKey)}
           label="Sort by"
         />
-        <DateRangeBar
+        <PeriodPicker
+          mode="range"
           fromDate={dateFrom}
           toDate={dateTo}
           minDate={selectedMonthRange.startDate}
@@ -1170,17 +1103,21 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
         />
         {(activeFinancialTab === "income" || activeFinancialTab === "payments") && (
           <>
-            <AppFilterChipGroup
+            <ChipGroup
+              mode="multi"
+              wrap
               label="Payment mode"
-              selectedKeys={financialModeFilter}
+              value={financialModeFilter}
               onChange={setFinancialModeFilter}
               options={PAYMENT_MODES.map((item) => ({ key: item, label: item }))}
               chipLabelPrefix="Payment mode filter"
               style={styles.filterChipGroup}
             />
-            <AppFilterChipGroup
+            <ChipGroup
+              mode="multi"
+              wrap
               label="Payment type"
-              selectedKeys={financialTypeFilter}
+              value={financialTypeFilter}
               onChange={setFinancialTypeFilter}
               options={PAYMENT_TYPES.map((item) => ({ key: item, label: item }))}
               chipLabelPrefix="Payment type filter"
@@ -1189,9 +1126,11 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
           </>
         )}
         {activeFinancialTab === "expenses" && (
-          <AppFilterChipGroup
+          <ChipGroup
+            mode="multi"
+            wrap
             label="Expense category"
-            selectedKeys={financialCategoryFilter}
+            value={financialCategoryFilter}
             onChange={setFinancialCategoryFilter}
             options={EXPENSE_CATEGORIES.map((item) => ({ key: item, label: item }))}
             chipLabelPrefix="Expense category filter"
@@ -1204,50 +1143,16 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  summaryTopRow: {
+  infoRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
   },
-  contractBlock: {
+  clientPress: {
     flex: 1,
-    marginRight: 10,
-  },
-  progressWrap: {
-    marginTop: 10,
-  },
-  clientRow: {
-    marginTop: 10,
-    marginBottom: 10,
-  },
-  clientPhoneRow: {
-    marginTop: 4,
+    paddingVertical: 4,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-  },
-  summaryGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  summaryTile: {
-    width: "48%",
-  },
-  tabGroup: {
-    marginBottom: 12,
-    justifyContent: "center",
-  },
-  actions: {
-    marginBottom: 12,
-    alignItems: "center",
-  },
-  statementAction: {
-    marginBottom: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
+    columnGap: 8,
   },
   dateRangeBar: {
     marginBottom: 0,
@@ -1255,41 +1160,11 @@ const styles = StyleSheet.create({
   filterChipGroup: {
     marginBottom: 0,
   },
-  attendanceGroupHeader: {
-    paddingVertical: 10,
-  },
-  attendanceItem: {
-    paddingVertical: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  siteWorkerRow: {
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  siteWorkerAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  siteWorkerInfo: {
-    flex: 1,
-  },
-  loadingWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
 });
 
 const getSiteStatusTone = (
   status: SiteStatus,
-): "default" | "primary" | "success" | "warning" | "danger" => {
+): ToneName => {
   if (status === "active") {
     return "success";
   }
@@ -1307,31 +1182,4 @@ const getSiteStatusLabel = (status: SiteStatus): string => {
     return "Active";
   }
   return "Completed";
-};
-
-const getAttendanceStatusTone = (
-  status: AttendanceStatus,
-): "default" | "primary" | "success" | "warning" | "danger" => {
-  if (status === "present") {
-    return "success";
-  }
-  return "danger";
-};
-
-const getAttendanceStatusLabel = (status: AttendanceStatus): string => {
-  if (status === "present") {
-    return "Present";
-  }
-  return "Absent";
-};
-
-const getMonthRange = (month: string): { startDate: string; endDate: string } => {
-  const [yearString, monthString] = month.split("-");
-  const year: number = Number(yearString);
-  const monthNumber: number = Number(monthString);
-  const endDay: number = new Date(year, monthNumber, 0).getDate();
-  return {
-    startDate: `${month}-01`,
-    endDate: `${month}-${String(endDay).padStart(2, "0")}`,
-  };
 };

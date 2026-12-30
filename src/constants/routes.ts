@@ -14,6 +14,8 @@ export const WORKER_STACK_ROUTES = {
 export const SITE_STACK_ROUTES = {
   list: "SitesList",
   detail: "SiteDetail",
+  billDetail: "BillDetail",
+  billEditor: "BillEditor",
 } as const;
 
 export const MORE_STACK_ROUTES = {
@@ -23,5 +25,9 @@ export const MORE_STACK_ROUTES = {
   about: "About",
   export: "Export",
   siteTypes: "SiteTypes",
+  itemCatalogue: "ItemCatalogue",
+  businessDetails: "BusinessDetails",
+  billTemplates: "BillTemplates",
+  allBills: "AllBills",
   importWorkersFromContacts: "ImportWorkersFromContacts",
 } as const;

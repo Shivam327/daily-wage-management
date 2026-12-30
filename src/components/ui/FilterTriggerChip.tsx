@@ -1,6 +1,6 @@
 import React from "react";
-import { AppChip } from "@/components/ui/AppChip";
 import { AppIcon } from "@/components/ui/AppIcon";
+import { Chip } from "@/components/ui/Chip";
 import { useAppTheme } from "@/theme/ThemeProvider";
 
 type FilterTriggerChipProps = {
@@ -15,17 +15,14 @@ export const FilterTriggerChip: React.FC<FilterTriggerChipProps> = ({
   label = "Filters",
 }) => {
   const { theme } = useAppTheme();
-  const buttonLabel: string =
-    activeCount > 0 ? `${label} (${activeCount})` : label;
   return (
-    <AppChip
-      label={buttonLabel}
+    <Chip
+      label={label}
+      count={activeCount}
       selected={activeCount > 0}
       onPress={onPress}
-      iconLeft={<AppIcon name="filter" size={14} color={theme.colors.primary} />}
-      accessibilityRole="button"
+      icon={<AppIcon name="filter" size={14} color={theme.colors.primary} />}
       accessibilityLabel={`${label} button`}
-      style={{ minHeight: 32, paddingHorizontal: 10, paddingVertical: 4 }}
     />
   );
 };

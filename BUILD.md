@@ -1,6 +1,6 @@
 # Build & Deployment Guide
 
-This document covers building and deploying the Seva Management App using Expo Application Services (EAS).
+This document covers building and deploying the Contractor Flow app using Expo Application Services (EAS).
 
 ## Prerequisites
 
@@ -125,7 +125,7 @@ If you prefer to manage your own keystore:
 1. **Generate keystore:**
 
 ```bash
-keytool -genkeypair -v -storetype PKCS12 -keystore contractor-flow.keystore -alias seva-key -keyalg RSA -keysize 2048 -validity 10000
+keytool -genkeypair -v -storetype PKCS12 -keystore contractor-flow.keystore -alias contractor-flow-key -keyalg RSA -keysize 2048 -validity 10000
 ```
 
 2. **Store securely:**
@@ -142,6 +142,8 @@ eas credentials
 Select "Upload a keystore" and provide your keystore file and passwords.
 
 ## Package Name
+
+The Android package id must stay unchanged.
 
 Ensure `expo.android.package` in `app.json` matches:
 
@@ -188,7 +190,7 @@ When ready to build for iOS:
 eas build --platform ios --profile production
 ```
 
-Note: Requires:
+Note: iOS has no EAS profile in `eas.json` yet (only `production` and `internal` exist, with Android settings). Requires:
 
 - Apple Developer account
 - App Store Connect setup
@@ -208,20 +210,24 @@ npx expo install react-native-screens
 npx expo install react-native-safe-area-context
 ```
 
+### Native modules
+
+`expo-print` (PDF generation for Billing) is a native module. It works in Expo Go, but a dev or EAS build must be rebuilt after adding it (`npm run android` / `npm run ios`, or a new EAS build). Install with `npx expo install expo-print`. Billing adds DB migrations 8 and 9, which run on first launch after update and cannot be undone, so back up before updating a phone with real data.
+
 ### Manual Version Updates
 
 If you manually update versions in `package.json`:
 
-1. Check Expo SDK 54 compatibility
+1. Check Expo SDK 58 compatibility
 2. Run `npm install`
 3. Clear Metro cache: `npx expo start -c`
 4. Check for warnings: `npx expo doctor`
 
 ### Current Expo SDK
 
-- **SDK Version**: 54
-- **React Native**: 0.81.5
-- **React**: 19.1.0
+- **SDK Version**: 58
+- **React Native**: 0.88.2
+- **React**: 19.3.0
 
 ## Troubleshooting
 
@@ -286,9 +292,9 @@ You can automate builds with CI/CD:
 
 - [EAS Build Documentation](https://docs.expo.dev/build/introduction/)
 - [EAS Submit Documentation](https://docs.expo.dev/submit/introduction/)
-- [Expo SDK 54 Documentation](https://docs.expo.dev/)
+- [Expo Documentation](https://docs.expo.dev/)
 - [Android App Signing](https://developer.android.com/studio/publish/app-signing)
 
 ---
 
-**Last Updated**: Based on Expo SDK 54 and EAS Build v3
+**Last Updated**: Based on Expo SDK 58 and EAS CLI >= 10

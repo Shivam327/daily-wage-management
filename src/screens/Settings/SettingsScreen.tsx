@@ -1,14 +1,14 @@
 import {
   AppButton,
   AppContentContainer,
-  AppHeader,
-  AppIcon,
-  AppInput,
-  AppInsetDivider,
   AppScreen,
-  AppSectionCard,
   AppText,
   ConfirmModal,
+  FormField,
+  FormSheet,
+  ListItem,
+  ScreenHeader,
+  SegmentedControl,
   showError,
   showSuccess,
 } from "@/components";
@@ -17,17 +17,18 @@ import { BackupRepository, SettingsRepository } from "@/repositories";
 import { BackupService, OwnerProfileService, PinLockService } from "@/services";
 import { useAppStore } from "@/store/appStore";
 import { useAppTheme } from "@/theme";
-import { StackScreenProps } from "@react-navigation/stack";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import * as DocumentPicker from "expo-document-picker";
 import React from "react";
 import {
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   StyleSheet,
   Switch,
-  TouchableOpacity,
   View,
 } from "react-native";
+import { RowGroup, RowIcon } from "./RowGroup";
 
 type MoreStackParamList = {
   MoreHome: undefined;
@@ -48,6 +49,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const [pinEnabled, setPinEnabled] = React.useState(false);
   const [pinInput, setPinInput] = React.useState("");
   const [confirmPinInput, setConfirmPinInput] = React.useState("");
+  const [pinSheetOpen, setPinSheetOpen] = React.useState(false);
   const [pinError, setPinError] = React.useState<string | null>(null);
   const [restoreModalVisible, setRestoreModalVisible] = React.useState(false);
   const [restoreFileUri, setRestoreFileUri] = React.useState<string | null>(
@@ -138,19 +140,19 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
       const err = "Please enter and confirm PIN.";
       setPinError(err);
       showError(err);
-      return;
+      return false;
     }
     if (trimmedPin !== trimmedConfirm) {
       const err = "PIN and confirmation do not match.";
       setPinError(err);
       showError(err);
-      return;
+      return false;
     }
-    if (trimmedPin.length < 4) {
-      const err = "PIN must be at least 4 digits.";
+    if (!/^\d{4,6}$/.test(trimmedPin)) {
+      const err = "PIN must be 4 to 6 digits.";
       setPinError(err);
       showError(err);
-      return;
+      return false;
     }
 
     try {
@@ -159,8 +161,10 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
       setPinInput("");
       setConfirmPinInput("");
       showSuccess("PIN updated.");
+      return true;
     } catch {
       showError("Could not save PIN.");
+      return false;
     }
   };
 
@@ -176,162 +180,162 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     }
   };
 
+  const closePinSheet = () => {
+    setPinSheetOpen(false);
+    setPinInput("");
+    setConfirmPinInput("");
+    setPinError(null);
+  };
+
   return (
     <AppScreen scroll>
+      <ScreenHeader title="Settings" onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardAvoiding}
       >
         <AppContentContainer>
-          <AppHeader
-            title="Settings"
-            leftIconName="back"
-            onLeftPress={() => navigation.goBack()}
-          />
-          <AppSectionCard title="Profile">
-            <View style={styles.rowBetween}>
-              <AppText variant="body">Your name</AppText>
-            </View>
-            <AppInput
-              value={ownerName}
-              onChangeText={setOwnerName}
-              placeholder="Enter your name"
-              style={styles.inputField}
-            />
-            <AppButton
-              title="Save name"
-              onPress={onSaveName}
-              disabled={savingName}
-              style={styles.buttonSpacing}
-            />
-          </AppSectionCard>
-
-          <AppSectionCard title="Preferences">
-            <AppText variant="body" style={styles.label}>
-              Theme
-            </AppText>
-            <View style={styles.rowBetween}>
-              <AppButton
-                title="System"
-                variant={themePreference === "system" ? "primary" : "secondary"}
-                onPress={() => onSelectTheme("system")}
-                style={styles.themeButton}
+          <RowGroup title="Profile">
+            <View style={{ padding: theme.spacing.lg, rowGap: theme.spacing.md }}>
+              <FormField
+                label="Your name"
+                inputProps={{
+                  value: ownerName,
+                  onChangeText: setOwnerName,
+                  placeholder: "Enter your name",
+                }}
               />
               <AppButton
-                title="Light"
-                variant={themePreference === "light" ? "primary" : "secondary"}
-                onPress={() => onSelectTheme("light")}
-                style={styles.themeButton}
-              />
-              <AppButton
-                title="Dark"
-                variant={themePreference === "dark" ? "primary" : "secondary"}
-                onPress={() => onSelectTheme("dark")}
-                style={styles.themeButton}
+                title="Save name"
+                onPress={onSaveName}
+                disabled={savingName}
+                size="lg"
+                fullWidth
               />
             </View>
+          </RowGroup>
 
-            <AppInsetDivider inset={0} />
+          <RowGroup title="Appearance">
+            <View style={{ padding: theme.spacing.lg }}>
+              <SegmentedControl
+                options={[
+                  { value: "light", label: "Light" },
+                  { value: "dark", label: "Dark" },
+                  { value: "system", label: "System" },
+                ]}
+                value={themePreference}
+                onChange={(v) => onSelectTheme(v as ThemePreference)}
+              />
+            </View>
+          </RowGroup>
 
-            <View style={styles.rowBetween}>
-              <AppText variant="body">PIN lock</AppText>
-              <Switch
-                value={pinEnabled}
-                onValueChange={(value) => {
-                  if (!value) {
-                    onDisablePin();
-                  } else {
-                    setPinEnabled(true);
-                  }
+          <RowGroup
+            title="Security"
+            note="When PIN lock is on, the app asks for your PIN every time it opens."
+          >
+            <ListItem
+              leading={<RowIcon name="lock" />}
+              title="PIN lock"
+              subtitle={pinEnabled ? "On" : "Off"}
+              value={
+                <Switch
+                  value={pinEnabled}
+                  accessibilityLabel="PIN lock"
+                  onValueChange={(value) => {
+                    if (value) setPinSheetOpen(true);
+                    else onDisablePin();
+                  }}
+                />
+              }
+            />
+            {pinEnabled ? (
+              <ListItem
+                title="Change PIN"
+                subtitle="Pick a new 4 to 6 digit PIN"
+                chevron
+                onPress={() => setPinSheetOpen(true)}
+              />
+            ) : null}
+          </RowGroup>
+
+          <RowGroup
+            title="Backup"
+            note="Restoring replaces everything on this phone with the backup file."
+          >
+            <ListItem
+              leading={<RowIcon name="export" />}
+              title="Back up my data"
+              subtitle="Save a copy as a file you can keep safe"
+              chevron
+              onPress={onExportJsonBackup}
+            />
+            <ListItem
+              leading={<RowIcon name="import" />}
+              title="Restore from backup"
+              subtitle="Load a backup file you saved earlier"
+              chevron
+              onPress={onImportJsonBackup}
+            />
+          </RowGroup>
+
+          <RowGroup title="About">
+            <ListItem
+              title="About this app"
+              chevron
+              onPress={() => navigation.navigate("About")}
+            />
+          </RowGroup>
+
+          <RowGroup
+            title="Danger zone"
+            note="Deletes all workers, sites, attendance, incomes, expenses and payments on this phone. This cannot be undone."
+          >
+            <Pressable
+              onPress={() => setClearDataModalVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Clear all data"
+              style={[styles.dangerRow, { paddingHorizontal: theme.spacing.lg }]}
+            >
+              <AppText variant="body" weight="semibold" tone="error">
+                Clear all data
+              </AppText>
+            </Pressable>
+          </RowGroup>
+
+          <FormSheet
+            visible={pinSheetOpen}
+            title={pinEnabled ? "Change PIN" : "Set a PIN"}
+            onClose={closePinSheet}
+            onSave={async () => {
+              if (await onSetPin()) closePinSheet();
+            }}
+            saveLabel="Save PIN"
+            errorText={pinError ?? undefined}
+          >
+            <View style={{ padding: theme.spacing.lg, rowGap: theme.spacing.md }}>
+              <FormField
+                label="New PIN"
+                helperText="4 to 6 digits"
+                inputProps={{
+                  value: pinInput,
+                  onChangeText: setPinInput,
+                  keyboardType: "number-pad",
+                  secureTextEntry: true,
+                  maxLength: 6,
+                }}
+              />
+              <FormField
+                label="Confirm PIN"
+                inputProps={{
+                  value: confirmPinInput,
+                  onChangeText: setConfirmPinInput,
+                  keyboardType: "number-pad",
+                  secureTextEntry: true,
+                  maxLength: 6,
                 }}
               />
             </View>
-            <AppText variant="caption" style={styles.hint}>
-              When enabled, the app will ask for this PIN on startup.
-            </AppText>
-            <AppText variant="caption" style={styles.label}>
-              Set / change PIN
-            </AppText>
-            <AppInput
-              value={pinInput}
-              onChangeText={setPinInput}
-              placeholder="New PIN"
-              keyboardType="number-pad"
-              secureTextEntry
-              style={styles.inputField}
-            />
-            <AppInput
-              value={confirmPinInput}
-              onChangeText={setConfirmPinInput}
-              placeholder="Confirm PIN"
-              keyboardType="number-pad"
-              secureTextEntry
-              style={styles.inputField}
-            />
-            {!!pinError && (
-              <AppText variant="caption" style={styles.hint}>
-                {pinError}
-              </AppText>
-            )}
-            <AppButton
-              title="Save PIN"
-              onPress={onSetPin}
-              style={styles.buttonSpacing}
-            />
-          </AppSectionCard>
-
-          <AppSectionCard title="Data">
-            <View style={styles.buttonRow}>
-              <AppButton
-                title="Export backup"
-                onPress={onExportJsonBackup}
-                size="md"
-                style={styles.halfButton}
-              />
-              <AppButton
-                title="Import backup"
-                onPress={onImportJsonBackup}
-                size="md"
-                style={styles.halfButton}
-              />
-            </View>
-            <AppText variant="caption" style={styles.hint}>
-              Import will replace all local data with the backup snapshot.
-            </AppText>
-
-            <AppButton
-              title="Clear all data"
-              onPress={() => setClearDataModalVisible(true)}
-              style={[
-                styles.buttonSpacing,
-                { backgroundColor: theme.colors.error },
-              ]}
-            />
-            <AppText variant="caption" style={styles.hint}>
-              This will permanently delete all local records, including workers,
-              sites, attendance, incomes, expenses, and payments. This cannot be
-              undone.
-            </AppText>
-          </AppSectionCard>
-
-          <AppSectionCard title="About">
-            <TouchableOpacity
-              onPress={() => navigation.navigate("About")}
-              style={styles.aboutRow}
-            >
-              <AppText
-                variant="body"
-                style={{ color: theme.colors.textPrimary }}
-              >
-                About this app
-              </AppText>
-              <AppIcon
-                name="forward"
-                size={20}
-                color={theme.colors.textSecondary}
-              />
-            </TouchableOpacity>
-          </AppSectionCard>
+          </FormSheet>
 
           <ConfirmModal
             visible={restoreModalVisible}
@@ -391,51 +395,6 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  keyboardAvoiding: {
-    flex: 1,
-  },
-  title: {
-    marginBottom: 16,
-  },
-  sectionTitle: {
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  rowBetween: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  hint: {
-    marginTop: 4,
-    textAlign: "center",
-  },
-  label: {
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  themeButton: {
-    flex: 1,
-    marginRight: 8,
-  },
-  buttonSpacing: {
-    marginTop: 8,
-    alignSelf: "stretch",
-  },
-  inputField: {
-    marginTop: 4,
-  },
-  buttonRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  halfButton: {
-    flex: 1,
-  },
-  aboutRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 4,
-  },
+  keyboardAvoiding: { flex: 1 },
+  dangerRow: { minHeight: 44, justifyContent: "center", alignItems: "center" },
 });

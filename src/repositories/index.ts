@@ -9,3 +9,6 @@ export * from "./SiteRepository";
 export * from "./SiteTypeRepository";
 export * from "./WorkerPaymentRepository";
 export * from "./WorkerRepository";
+export * from "./BillRepository";
+export * from "./BillCatalogRepository";
+export * from "./BillTemplateRepository";

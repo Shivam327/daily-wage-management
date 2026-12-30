@@ -1,6 +1,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { AppText } from "@/components/ui/AppText";
+import { formatMoney } from "@/utils/formatters";
 import { useAppTheme } from "@/theme/ThemeProvider";
 
 interface ProgressBarProps {
@@ -9,9 +10,10 @@ interface ProgressBarProps {
   label?: string;
   formatValue?: (value: number) => string;
   tint?: string;
+  hideValues?: boolean; // hide the value text and percentage line
 }
 
-const defaultFormatter = (value: number): string => `Rs ${Math.round(value)}`;
+const defaultFormatter = (value: number): string => formatMoney(value);
 
 export const ProgressBar: React.FC<ProgressBarProps> = ({
   current,
@@ -19,6 +21,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
   label,
   formatValue = defaultFormatter,
   tint,
+  hideValues = false,
 }) => {
   const { theme } = useAppTheme();
   const safeCurrent: number = Number.isFinite(current) ? Math.max(0, current) : 0;
@@ -40,7 +43,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
         style={[
           styles.track,
           {
-            backgroundColor: theme.colors.border,
+            backgroundColor: theme.colors.surface2,
           },
         ]}
       >
@@ -54,6 +57,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
           ]}
         />
       </View>
+      {!hideValues && (
       <View style={styles.metaRow}>
         <AppText variant="caption" tone="secondary">
           {textLine}
@@ -62,13 +66,14 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
           {percentage}%
         </AppText>
       </View>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   label: {
-    marginBottom: 6,
+    marginBottom: 8,
   },
   track: {
     height: 8,
@@ -80,7 +85,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   metaRow: {
-    marginTop: 6,
+    marginTop: 8,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",

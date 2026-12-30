@@ -1,15 +1,17 @@
 import {
   AppButton,
-  AppChip,
-  AppContentContainer,
-  AppHeader,
+  AppIcon,
   AppInput,
-  AppInsetDivider,
   AppScreen,
-  AppSectionCard,
   AppText,
+  BottomActionBar,
+  EmptyState,
+  FormField,
+  ListItem,
+  ScreenHeader,
   showError,
   showSuccess,
+  SkeletonRow,
 } from "@/components";
 import { WorkerRepository } from "@/repositories";
 import {
@@ -19,13 +21,14 @@ import {
 } from "@/services";
 import { useAppTheme } from "@/theme";
 import { animateListChange } from "@/utils/layoutAnimation";
-import { StackScreenProps } from "@react-navigation/stack";
+import { formatPhoneDisplay } from "@/utils/formatters";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
+  Linking,
+  Pressable,
   StyleSheet,
-  TouchableOpacity,
   View,
 } from "react-native";
 
@@ -58,18 +61,26 @@ export const ImportWorkersFromContactsScreen: React.FC<Props> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState<boolean>(false);
 
   useEffect(() => {
-    loadContacts().catch((loadError) => {
-      console.error(loadError);
-      setError("Could not load contacts.");
-      setIsLoading(false);
-    });
+    loadContacts().catch(handleLoadError);
   }, []);
+
+  const handleLoadError = (loadError: unknown): void => {
+    console.error(loadError);
+    if (loadError instanceof Error && loadError.message === "PERMISSION_DENIED") {
+      setPermissionDenied(true);
+    } else {
+      setError("Could not load contacts.");
+    }
+    setIsLoading(false);
+  };
 
   const loadContacts = async (): Promise<void> => {
     setIsLoading(true);
     setError(null);
+    setPermissionDenied(false);
     const phoneContacts: SimpleContact[] = await getPhoneContacts();
     if (phoneContacts.length === 0) {
       animateListChange();
@@ -198,191 +209,208 @@ export const ImportWorkersFromContactsScreen: React.FC<Props> = ({
     }
   };
 
+  const selectableVisible = filteredContacts.filter(
+    (contact: ContactWithStatus) => !contact.isAlreadyImported,
+  );
+  const allVisibleSelected =
+    selectableVisible.length > 0 &&
+    selectableVisible.every((contact) => selectedIds.has(contact.id));
+  const count = selectedIds.size;
+
+  const Checkbox: React.FC<{ checked: boolean }> = ({ checked }) => (
+    <View
+      style={[
+        styles.checkbox,
+        {
+          borderRadius: theme.radius.sm,
+          borderColor: checked ? theme.colors.primary : theme.colors.border,
+          backgroundColor: checked ? theme.colors.primary : "transparent",
+        },
+      ]}
+    >
+      {checked ? (
+        <AppIcon name="check" size={16} color={theme.colors.onPrimary} />
+      ) : null}
+    </View>
+  );
+
   const renderContact = ({
     item,
   }: {
     item: ContactWithStatus;
-  }): React.ReactElement => {
-    const isSelected = selectedIds.has(item.id);
-    const canSelect = !item.isAlreadyImported;
-    return (
-      <TouchableOpacity
-        style={styles.contactRow}
-        onPress={() => toggleContactSelection(item.id)}
-        disabled={!canSelect}
-      >
-        <View style={styles.contactInfo}>
-          <AppText variant="body" weight="semibold" numberOfLines={1}>
-            {item.name}
-          </AppText>
-          <AppText variant="caption" tone="secondary" numberOfLines={1}>
-            {item.phone}
-            {item.isAlreadyImported ? " · Already a worker" : ""}
-          </AppText>
-        </View>
-        {canSelect ? (
-          <AppChip
-            label={isSelected ? "Selected" : "Select"}
-            selected={isSelected}
-            onPress={() => toggleContactSelection(item.id)}
-            variant="filter"
-            tone={isSelected ? "primary" : "default"}
-          />
+  }): React.ReactElement => (
+    <ListItem
+      title={item.name}
+      subtitle={formatPhoneDisplay(item.phone)}
+      leading={
+        item.isAlreadyImported ? (
+          <AppIcon name="check" size={24} color={theme.colors.success} />
         ) : (
-          <AppText variant="caption" tone="secondary">
-            Imported
-          </AppText>
-        )}
-      </TouchableOpacity>
-    );
-  };
+          <Checkbox checked={selectedIds.has(item.id)} />
+        )
+      }
+      status={
+        item.isAlreadyImported
+          ? { label: "Already a worker", tone: "neutral" }
+          : undefined
+      }
+      statusInline
+      onPress={
+        item.isAlreadyImported
+          ? undefined
+          : () => toggleContactSelection(item.id)
+      }
+      accessibilityLabel={`${item.name}, ${
+        item.isAlreadyImported
+          ? "already a worker"
+          : selectedIds.has(item.id)
+            ? "selected"
+            : "not selected"
+      }`}
+    />
+  );
 
   return (
     <AppScreen>
-      <AppContentContainer>
-        <AppHeader
-          title="Import workers"
-          leftIconName="back"
-          onLeftPress={() => navigation.goBack()}
-        />
-        {isLoading ? (
-          <View style={styles.centerContent}>
-            <ActivityIndicator size="large" color={theme.colors.primary} />
-            <AppText variant="body" tone="secondary" style={styles.loadingText}>
-              Loading contacts...
-            </AppText>
+      <ScreenHeader title="Import workers" onBack={() => navigation.goBack()} />
+      {isLoading ? (
+        <View style={{ paddingHorizontal: theme.spacing.lg }}>
+          {[0, 1, 2, 3, 4].map((key) => (
+            <SkeletonRow key={key} />
+          ))}
+        </View>
+      ) : permissionDenied ? (
+        <View style={styles.flex}>
+          <EmptyState
+            iconName="phone"
+            title="Contacts permission needed"
+            message="Allow access to your contacts so you can pick workers from your phone book."
+            actionLabel="Grant permission"
+            onActionPress={() => {
+              setIsLoading(true);
+              loadContacts().catch(handleLoadError);
+            }}
+          />
+          <View
+            style={{
+              paddingHorizontal: theme.spacing.lg,
+              alignItems: "center",
+            }}
+          >
+            <AppButton
+              title="Open settings"
+              variant="ghost"
+              onPress={() => {
+                Linking.openSettings().catch(console.error);
+              }}
+            />
           </View>
-        ) : (
-          <>
-            <AppSectionCard title="Import setup">
-              <AppText variant="caption" tone="secondary">
-                Select contacts and set the daily wage for imported workers.
+        </View>
+      ) : (
+        <>
+          <View
+            style={{
+              paddingHorizontal: theme.spacing.lg,
+              rowGap: theme.spacing.sm,
+            }}
+          >
+            <AppInput
+              placeholder="Search by name or phone"
+              accessibilityRole="search"
+              accessibilityLabel="Search contacts"
+              value={filterText}
+              onChangeText={setFilterText}
+            />
+            {!!error && (
+              <AppText variant="caption" tone="error">
+                {error}
               </AppText>
-              <AppInput
-                placeholder="Search by name or phone"
-                accessibilityRole="search"
-                accessibilityLabel="Search contacts"
-                value={filterText}
-                onChangeText={setFilterText}
-                style={styles.inputSpacing}
-              />
-              <AppInput
-                placeholder="Daily wage for selected workers"
-                value={dailyWage}
-                onChangeText={setDailyWage}
-                keyboardType="numeric"
-                style={styles.inputSpacing}
-              />
-              <View style={styles.actionRow}>
-                <AppButton
-                  title="Select all"
-                  variant="secondary"
-                  onPress={selectAllVisibleContacts}
-                  style={styles.actionButton}
-                />
-                <AppButton
-                  title="Clear"
-                  variant="ghost"
-                  onPress={clearSelections}
-                  style={styles.actionButton}
-                />
-              </View>
-              {!!error && (
-                <AppText
-                  variant="caption"
-                  tone="error"
-                  style={styles.errorText}
-                >
-                  {error}
+            )}
+            {selectableVisible.length > 0 && (
+              <Pressable
+                onPress={allVisibleSelected ? clearSelections : selectAllVisibleContacts}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: allVisibleSelected }}
+                style={[styles.selectAll, { columnGap: theme.spacing.md }]}
+              >
+                <Checkbox checked={allVisibleSelected} />
+                <AppText variant="body" weight="semibold" style={styles.flex}>
+                  Select all ({selectableVisible.length})
                 </AppText>
-              )}
-              {!!selectedIds.size && (
-                <AppText
-                  variant="caption"
-                  tone="primary"
-                  style={styles.selectedCount}
-                >
-                  {selectedIds.size} selected
+                <AppText variant="caption" tone="secondary">
+                  {count} selected
                 </AppText>
-              )}
-            </AppSectionCard>
-            <AppSectionCard title="Contacts">
-              {filteredContacts.length === 0 ? (
-                <AppText variant="body" tone="secondary">
-                  No contacts found.
-                </AppText>
-              ) : (
-                <FlatList
-                  data={filteredContacts}
-                  keyExtractor={(item) => item.id}
-                  renderItem={renderContact}
-                  ItemSeparatorComponent={() => <AppInsetDivider inset={0} />}
-                  style={styles.contactsList}
-                  contentContainerStyle={styles.contactsListContent}
-                />
-              )}
-            </AppSectionCard>
-            <View style={styles.footerAction}>
-              <AppButton
-                title={`Import ${selectedIds.size} selected`}
-                loading={isImporting}
-                onPress={importSelectedContacts}
-                disabled={isImporting || selectedIds.size === 0}
-                fullWidth
-              />
+              </Pressable>
+            )}
+          </View>
+          {filteredContacts.length === 0 ? (
+<View style={styles.flex}>
+            <EmptyState
+              iconName="workers"
+              title="No contacts found"
+              message="Only contacts with a name and a phone number can be imported."
+            />
             </View>
-          </>
-        )}
-      </AppContentContainer>
+          ) : (
+            <FlatList
+              style={styles.flex}
+              data={filteredContacts}
+              keyExtractor={(item) => item.id}
+              renderItem={renderContact}
+              keyboardShouldPersistTaps="handled"
+              ItemSeparatorComponent={() => (
+                <View
+                  style={{
+                    height: StyleSheet.hairlineWidth,
+                    backgroundColor: theme.colors.border,
+                  }}
+                />
+              )}
+            />
+          )}
+          <View
+            style={{
+              backgroundColor: theme.colors.surface1,
+              paddingHorizontal: theme.spacing.lg,
+              paddingTop: theme.spacing.md,
+            }}
+          >
+            <FormField
+              label="Daily wage for these workers"
+              prefix="₹"
+              helperText="Applied to every worker you import. You can change it later."
+              inputProps={{
+                placeholder: "e.g. 800",
+                value: dailyWage,
+                onChangeText: setDailyWage,
+                keyboardType: "numeric",
+              }}
+            />
+          </View>
+          <BottomActionBar
+            primaryLabel={`Import ${count} ${count === 1 ? "worker" : "workers"}`}
+            onPrimaryPress={importSelectedContacts}
+            primaryLoading={isImporting}
+            primaryDisabled={isImporting || count === 0}
+          />
+        </>
+      )}
     </AppScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  centerContent: {
-    flex: 1,
+  flex: { flex: 1 },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 20,
   },
-  loadingText: {
-    marginTop: 10,
-  },
-  inputSpacing: {
-    marginTop: 10,
-  },
-  actionRow: {
-    marginTop: 10,
+  selectAll: {
+    minHeight: 44,
     flexDirection: "row",
-    gap: 10,
-  },
-  actionButton: {
-    flex: 1,
-  },
-  selectedCount: {
-    marginTop: 8,
-  },
-  errorText: {
-    marginTop: 8,
-  },
-  contactsList: {
-    maxHeight: 360,
-  },
-  contactsListContent: {
-    paddingBottom: 20,
-  },
-  contactRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 10,
-    gap: 10,
-  },
-  contactInfo: {
-    flex: 1,
-  },
-  footerAction: {
-    marginTop: 12,
-    marginBottom: 12,
   },
 });

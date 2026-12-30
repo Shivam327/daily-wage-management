@@ -1,14 +1,16 @@
 import {
-  AppButton,
-  AppContentContainer,
-  AppHeader,
+  AppCard,
+  AppIcon,
   AppScreen,
-  AppSectionCard,
   AppText,
+  ListItem,
+  PeriodPicker,
+  ScreenHeader,
+  SectionHeader,
   showError,
   showSuccess,
-  YearMonthSelector,
 } from "@/components";
+import { useAppTheme } from "@/theme";
 import {
   SiteExpenseRepository,
   SiteIncomeRepository,
@@ -17,7 +19,7 @@ import {
   WorkerRepository,
 } from "@/repositories";
 import { getCurrentMonth } from "@/utils/date";
-import { StackScreenProps } from "@react-navigation/stack";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import React, { useState } from "react";
@@ -40,7 +42,9 @@ const buildCsv = (
 ): string => {
   const headerRow = headers.join(",");
   const csvRows = rows.map((row) =>
-    row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(","),
+    row
+      .map((cell) => (/^[=+\-@]/.test(cell) ? `'${cell}` : cell)) // CSV injection guard
+      .map((cell) => `"${cell.replace(/"/g, '""')}"`).join(","),
   );
   return [headerRow, ...csvRows].join("\n");
 };
@@ -61,6 +65,8 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
   const [monthForExport, setMonthForExport] =
     useState<string>(getCurrentMonth());
   const [exportingType, setExportingType] = useState<ExportingType>(null);
+  const [lastExport, setLastExport] = useState<string | null>(null);
+  const { theme } = useAppTheme();
 
   const runExport = async (
     type: Exclude<ExportingType, null>,
@@ -97,7 +103,8 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
           ]),
         );
         await shareCsvFile(`site_income_${monthForExport}.csv`, csv);
-        showSuccess("Income export created.");
+        showSuccess(`Income file for ${monthForExport} is ready.`);
+        setLastExport(`Income file for ${monthForExport} is ready.`);
       } catch (error) {
         console.error(error);
         showError("Could not export income.");
@@ -124,7 +131,8 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
           ]),
         );
         await shareCsvFile(`site_expenses_${monthForExport}.csv`, csv);
-        showSuccess("Expense export created.");
+        showSuccess(`Expenses file for ${monthForExport} is ready.`);
+        setLastExport(`Expenses file for ${monthForExport} is ready.`);
       } catch (error) {
         console.error(error);
         showError("Could not export expenses.");
@@ -156,7 +164,8 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
           ]),
         );
         await shareCsvFile(`worker_payments_${monthForExport}.csv`, csv);
-        showSuccess("Worker payment export created.");
+        showSuccess(`Worker payments file for ${monthForExport} is ready.`);
+        setLastExport(`Worker payments file for ${monthForExport} is ready.`);
       } catch (error) {
         console.error(error);
         showError("Could not export worker payments.");
@@ -164,74 +173,96 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
     });
   };
 
+  const rows: {
+    type: Exclude<ExportingType, null>;
+    title: string;
+    subtitle: string;
+    run: () => Promise<void>;
+  }[] = [
+    {
+      type: "income",
+      title: "Site income",
+      subtitle: "Money received from clients, by site and date",
+      run: exportIncome,
+    },
+    {
+      type: "expenses",
+      title: "Site expenses",
+      subtitle: "Money spent on each site, by date",
+      run: exportExpenses,
+    },
+    {
+      type: "workerPayments",
+      title: "Worker payments",
+      subtitle: "Advances and settlements paid to workers",
+      run: exportWorkerPayments,
+    },
+  ];
+
   return (
     <AppScreen scroll>
-      <AppContentContainer>
-        <AppHeader
-          title="Export data"
-          leftIconName="back"
-          onLeftPress={() => navigation.goBack()}
+      <ScreenHeader title="Export data" onBack={() => navigation.goBack()} />
+      <View
+        style={{
+          paddingHorizontal: theme.spacing.lg,
+          paddingBottom: theme.spacing.xxxl,
+        }}
+      >
+        <SectionHeader title="Month" />
+        <PeriodPicker
+          mode="year-month"
+          label="Export month"
+          month={monthForExport}
+          onChange={(month) => {
+            setMonthForExport(month);
+            setLastExport(null);
+          }}
         />
-        <AppSectionCard title="Select month">
-          <YearMonthSelector
-            label="Export month"
-            month={monthForExport}
-            onChange={setMonthForExport}
-          />
-        </AppSectionCard>
-        <AppSectionCard title="Contracting exports">
-          <AppText variant="caption" style={styles.hint}>
-            Export monthly CSV files for income, expenses, and worker payments.
+        <SectionHeader
+          title="Choose a file"
+          style={{ marginTop: theme.spacing.lg }}
+        />
+        <AppText
+          variant="caption"
+          tone="secondary"
+          style={{ marginBottom: theme.spacing.sm }}
+        >
+          Each file is a spreadsheet (CSV) for the month above. Tap one, then
+          pick where to send or save it.
+        </AppText>
+        <AppCard style={{ padding: 0, overflow: "hidden" }}>
+          {rows.map((row, index) => (
+            <ListItem
+              key={row.type}
+              title={exportingType === row.type ? "Preparing file..." : row.title}
+              subtitle={row.subtitle}
+              leading={
+                <AppIcon name="export" size={24} color={theme.colors.primary} />
+              }
+              chevron
+              onPress={exportingType ? undefined : row.run}
+              style={
+                index > 0
+                  ? {
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: theme.colors.border,
+                    }
+                  : undefined
+              }
+            />
+          ))}
+        </AppCard>
+        {lastExport ? (
+          <AppText
+            variant="body"
+            tone="success"
+            accessibilityLiveRegion="polite"
+            style={{ marginTop: theme.spacing.md }}
+          >
+            {lastExport}
           </AppText>
-          <View style={styles.buttonRow}>
-            <AppButton
-              title={
-                exportingType === "income"
-                  ? "Exporting..."
-                  : "Export income CSV"
-              }
-              onPress={exportIncome}
-              disabled={!!exportingType}
-              fullWidth
-            />
-          </View>
-          <View style={styles.buttonRow}>
-            <AppButton
-              title={
-                exportingType === "expenses"
-                  ? "Exporting..."
-                  : "Export expenses CSV"
-              }
-              onPress={exportExpenses}
-              disabled={!!exportingType}
-              fullWidth
-              variant="secondary"
-            />
-          </View>
-          <View style={styles.buttonRow}>
-            <AppButton
-              title={
-                exportingType === "workerPayments"
-                  ? "Exporting..."
-                  : "Export worker payments CSV"
-              }
-              onPress={exportWorkerPayments}
-              disabled={!!exportingType}
-              fullWidth
-              variant="secondary"
-            />
-          </View>
-        </AppSectionCard>
-      </AppContentContainer>
+        ) : null}
+      </View>
     </AppScreen>
   );
 };
-
-const styles = StyleSheet.create({
-  hint: {
-    marginBottom: 8,
-  },
-  buttonRow: {
-    marginTop: 10,
-  },
-});

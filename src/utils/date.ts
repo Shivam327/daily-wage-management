@@ -10,11 +10,6 @@ export const formatMonthLabel = (month: string): string => {
   return format(parsed, "MMMM yyyy");
 };
 
-export const getMonthFromDate = (dateString: string): string => {
-  const parsed = parseISO(dateString);
-  return format(parsed, "yyyy-MM");
-};
-
 export const addMonthsToMonthString = (
   month: string,
   months: number

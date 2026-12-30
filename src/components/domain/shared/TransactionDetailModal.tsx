@@ -1,13 +1,14 @@
-import { AppInsetDivider } from "@/components/layout/AppDivider";
 import { AppModal } from "@/components/overlay/AppModal";
+import { SheetScaffold } from "@/components/overlay/SheetScaffold";
 import { AppButton } from "@/components/ui/AppButton";
-import { AppIcon } from "@/components/ui/AppIcon";
-import { AppText } from "@/components/ui/AppText";
+import { AppText, type TextTone } from "@/components/ui/AppText";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { useAppTheme } from "@/theme/ThemeProvider";
-import { formatMoney } from "@/utils/formatters";
+import type { ToneName } from "@/theme/theme";
+import { formatDateLong, formatMoney } from "@/utils/formatters";
 import { format, parseISO } from "date-fns";
 import React from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
 type TransactionType = "income" | "expense" | "payment";
 
@@ -39,6 +40,14 @@ type TransactionDetailModalProps = {
   isDeleting?: boolean;
 };
 
+const META: Record<TransactionType, { label: string; sign: string; tone: ToneName; text: TextTone }> = {
+  income: { label: "Income", sign: "+", tone: "success", text: "success" },
+  expense: { label: "Expense", sign: "-", tone: "error", text: "error" },
+  payment: { label: "Worker payment", sign: "", tone: "warning", text: "warning" },
+};
+
+const stamp = (iso: string): string => format(parseISO(iso), "dd MMM yyyy, p");
+
 export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   visible,
   transaction,
@@ -51,178 +60,109 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   if (!transaction) {
     return null;
   }
-  const typeTone = getTypeColor(transaction.type, {
-    success: theme.colors.success,
-    error: theme.colors.error,
-    warning: theme.colors.warning,
-  });
-  const amountPrefix = getAmountPrefix(transaction.type);
-  const typeLabel = getTypeLabel(transaction.type);
-  const modeTypeValue =
-    [transaction.row.paymentMode, transaction.row.paymentType]
-      .filter(Boolean)
-      .join(" · ") || null;
+  const { type, row } = transaction;
+  const meta = META[type];
+  const rows: [string, string | null | undefined][] = [
+    ["Date", formatDateLong(row.date)],
+    ["Payment mode", row.paymentMode],
+    ["Payment type", row.paymentType],
+    ["Category", type === "expense" ? row.category : null],
+    ["Worker", type === "payment" ? row.workerName : null],
+    ["Site", type === "payment" ? row.siteName : null],
+    ["Description", row.description],
+  ];
   return (
-    <AppModal visible={visible} onRequestClose={onClose}>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <View
-          style={[
-            styles.typePill,
-            {
-              borderColor: typeTone,
-              backgroundColor: `${typeTone}14`,
-            },
-          ]}
-        >
-          <AppIcon name="money" size={14} color={typeTone} />
-          <AppText variant="caption" weight="semibold" color={typeTone}>
-            {typeLabel}
+    <AppModal visible={visible} onRequestClose={onClose} variant="bottom" animationType="slide">
+      <SheetScaffold
+        title="Transaction"
+        onClose={onClose}
+        footer={
+          <View
+            style={[
+              styles.footer,
+              {
+                padding: theme.spacing.lg,
+                rowGap: theme.spacing.sm,
+                borderTopColor: theme.colors.border,
+              },
+            ]}
+          >
+            <AppButton title="Done" size="lg" fullWidth onPress={onClose} />
+            {onEdit ? (
+              <AppButton title="Edit" variant="secondary" size="lg" fullWidth onPress={onEdit} />
+            ) : null}
+            {onDelete ? (
+              <Pressable
+                onPress={onDelete}
+                disabled={isDeleting}
+                accessibilityRole="button"
+                accessibilityLabel="Delete transaction"
+                style={[styles.delete, { marginTop: theme.spacing.sm, opacity: isDeleting ? 0.5 : 1 }]}
+              >
+                <AppText variant="body" weight="semibold" tone="error">
+                  {isDeleting ? "Deleting..." : "Delete"}
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
+        }
+      >
+        <View style={{ rowGap: theme.spacing.sm, marginBottom: theme.spacing.md }}>
+          <StatusPill label={meta.label} tone={meta.tone} style={styles.pill} />
+          <AppText
+            variant="display"
+            weight="semibold"
+            tone={meta.text}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {meta.sign}
+            {formatMoney(row.amount)}
           </AppText>
         </View>
-        <AppText variant="title" weight="bold" style={styles.amountText}>
-          {amountPrefix}
-          {formatMoney(transaction.row.amount)}
+        {rows.map(([label, value]) =>
+          value ? (
+            <View
+              key={label}
+              style={[
+                styles.row,
+                {
+                  paddingVertical: theme.spacing.md,
+                  columnGap: theme.spacing.md,
+                  borderTopColor: theme.colors.border,
+                },
+              ]}
+            >
+              <AppText variant="body" tone="secondary" style={styles.label}>
+                {label}
+              </AppText>
+              <AppText variant="body" weight="semibold" style={styles.value}>
+                {value}
+              </AppText>
+            </View>
+          ) : null,
+        )}
+        <AppText
+          variant="caption"
+          tone="muted"
+          style={{ marginTop: theme.spacing.md }}
+        >
+          Added {stamp(row.createdAt)} · Updated {stamp(row.updatedAt)}
         </AppText>
-        <AppText variant="caption" tone="secondary">
-          {format(parseISO(transaction.row.date), "dd MMM yyyy")}
-        </AppText>
-        <View style={styles.dividerWrap}>
-          <AppInsetDivider inset={0} />
-        </View>
-        <View style={styles.detailList}>
-          <DetailRow label="Date" value={format(parseISO(transaction.row.date), "dd MMM yyyy")} />
-          {!!modeTypeValue && <DetailRow label="Mode and type" value={modeTypeValue} />}
-          {transaction.type === "expense" && !!transaction.row.category && (
-            <DetailRow label="Category" value={transaction.row.category} />
-          )}
-          {transaction.type === "payment" && !!transaction.row.workerName && (
-            <DetailRow label="Worker" value={transaction.row.workerName} />
-          )}
-          {transaction.type === "payment" && !!transaction.row.siteName && (
-            <DetailRow label="Site" value={transaction.row.siteName} />
-          )}
-          {!!transaction.row.description && (
-            <DetailRow label="Description" value={transaction.row.description} />
-          )}
-        </View>
-        <View style={styles.dividerWrap}>
-          <AppInsetDivider inset={0} />
-        </View>
-        <View style={styles.detailList}>
-          <DetailRow
-            label="Created"
-            value={format(parseISO(transaction.row.createdAt), "dd MMM yyyy, p")}
-          />
-          <DetailRow
-            label="Updated"
-            value={format(parseISO(transaction.row.updatedAt), "dd MMM yyyy, p")}
-          />
-        </View>
-        <View style={styles.actions}>
-          <AppButton title="Close" variant="secondary" onPress={onClose} />
-          {!!onEdit && <AppButton title="Edit" variant="secondary" onPress={onEdit} />}
-          {!!onDelete && (
-            <AppButton
-              title={isDeleting ? "Deleting..." : "Delete"}
-              variant="danger"
-              onPress={onDelete}
-              disabled={isDeleting}
-            />
-          )}
-        </View>
-      </ScrollView>
+      </SheetScaffold>
     </AppModal>
   );
 };
 
-const DetailRow: React.FC<{ label: string; value: string }> = ({ label, value }) => {
-  return (
-    <View style={styles.detailRow}>
-      <AppText variant="caption" tone="secondary" style={styles.detailLabel}>
-        {label}
-      </AppText>
-      <AppText variant="caption" style={styles.detailValue}>
-        {value}
-      </AppText>
-    </View>
-  );
-};
-
-const getTypeColor = (
-  type: TransactionType,
-  colors: {
-    success: string;
-    error: string;
-    warning: string;
-  },
-): string => {
-  if (type === "income") {
-    return colors.success;
-  }
-  if (type === "expense") {
-    return colors.error;
-  }
-  return colors.warning;
-};
-
-const getAmountPrefix = (type: TransactionType): string => {
-  if (type === "income") {
-    return "+";
-  }
-  if (type === "expense") {
-    return "-";
-  }
-  return "";
-};
-
-const getTypeLabel = (type: TransactionType): string => {
-  if (type === "income") {
-    return "Income";
-  }
-  if (type === "expense") {
-    return "Expense";
-  }
-  return "Worker payment";
-};
-
 const styles = StyleSheet.create({
-  typePill: {
-    alignSelf: "flex-start",
+  footer: { borderTopWidth: StyleSheet.hairlineWidth },
+  pill: { alignSelf: "flex-start" },
+  row: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  amountText: {
-    marginTop: 10,
-  },
-  dividerWrap: {
-    marginTop: 12,
-    marginBottom: 12,
-  },
-  detailList: {
-    gap: 8,
-  },
-  detailRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "flex-start",
-    gap: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  detailLabel: {
-    width: "36%",
-  },
-  detailValue: {
-    flex: 1,
-    textAlign: "right",
-  },
-  actions: {
-    marginTop: 14,
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 8,
-  },
+  label: { width: "34%" },
+  value: { flex: 1, textAlign: "right" },
+  delete: { minHeight: 44, alignItems: "center", justifyContent: "center" },
 });

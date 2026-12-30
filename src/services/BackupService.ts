@@ -20,16 +20,22 @@ export const BackupService = {
     const envelope = await this.createBackupEnvelope();
     const json = JSON.stringify(envelope, null, 2);
     const timestamp = new Date().toISOString().replace(/[:.-]/g, "");
-    const baseDir = Paths.document ?? Paths.cache;
-    const file = new File(baseDir, `contracting-backup-${timestamp}.json`);
+    const file = new File(Paths.cache, `contracting-backup-${timestamp}.json`);
 
     await file.write(json);
 
-    if (await Sharing.isAvailableAsync()) {
-      await Sharing.shareAsync(file.uri, {
-        mimeType: "application/json",
-        dialogTitle: "Export business backup",
-      });
+    try {
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: "application/json",
+          dialogTitle: "Export business backup",
+        });
+      }
+    } finally {
+      // Backup holds all business data; don't leave a copy on disk.
+      try {
+        file.delete();
+      } catch {}
     }
   },
 

@@ -1,17 +1,18 @@
-import { AppModal } from "@/components/overlay/AppModal";
-import { AppButton } from "@/components/ui/AppButton";
-import { AppChipGroup } from "@/components/ui/AppChipGroup";
-import { AppInput } from "@/components/ui/AppInput";
-import { AppText } from "@/components/ui/AppText";
+import { FormSheet } from "@/components/overlay/FormSheet";
+import { ChipGroup } from "@/components/ui/ChipGroup";
+import { SelectField } from "@/components/ui/SelectField";
+import { DateField } from "@/components/ui/DateField";
+import { FormField } from "@/components/ui/FormField";
 import { PAYMENT_MODES, PAYMENT_TYPES } from "@/constants/financial";
 import type { Site } from "@/models";
-import { validateAmountIsPositive, validateDateFormat } from "@/utils/validation";
+import { useAppTheme } from "@/theme/ThemeProvider";
+import {
+  validateAmountIsPositive,
+  validateDateFormat,
+} from "@/utils/validation";
 import { format } from "date-fns";
 import React, { useCallback, useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
-import DateTimePicker, {
-  DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
+import { View } from "react-native";
 
 interface WorkerPaymentModalProps {
   visible: boolean;
@@ -27,7 +28,11 @@ interface WorkerPaymentModalProps {
   defaultSiteId?: string | null;
   sites?: Site[];
 }
-const getDefaultDate = (): string => format(new Date(), "yyyy-MM-dd");
+const today = (): string => format(new Date(), "yyyy-MM-dd");
+const toOptions = (items: readonly string[]) => [
+  { key: "", label: "Not set" },
+  ...items.map((item) => ({ key: item, label: item })),
+];
 
 export const WorkerPaymentModal: React.FC<WorkerPaymentModalProps> = ({
   visible,
@@ -36,61 +41,49 @@ export const WorkerPaymentModal: React.FC<WorkerPaymentModalProps> = ({
   defaultSiteId = null,
   sites = [],
 }) => {
+  const { theme } = useAppTheme();
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(getDefaultDate());
+  const [date, setDate] = useState(today());
   const [paymentMode, setPaymentMode] = useState<string | null>(null);
   const [paymentType, setPaymentType] = useState<string | null>(null);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(
     defaultSiteId,
   );
   const [description, setDescription] = useState("");
-  const [isDatePickerVisible, setIsDatePickerVisible] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [amountHasError, setAmountHasError] = useState<boolean>(false);
-  const [dateHasError, setDateHasError] = useState<boolean>(false);
+  const [amountError, setAmountError] = useState<string | undefined>();
+  const [dateError, setDateError] = useState<string | undefined>();
+  const [saveError, setSaveError] = useState<string | undefined>();
   const [isSaving, setIsSaving] = useState(false);
-  const resetForm = useCallback((siteId: string | null = defaultSiteId): void => {
+
+  const resetForm = useCallback((): void => {
     setAmount("");
-    setDate(getDefaultDate());
+    setDate(today());
     setPaymentMode(null);
     setPaymentType(null);
-    setSelectedSiteId(siteId);
+    setSelectedSiteId(defaultSiteId);
     setDescription("");
-    setError(null);
-    setAmountHasError(false);
-    setDateHasError(false);
+    setAmountError(undefined);
+    setDateError(undefined);
+    setSaveError(undefined);
   }, [defaultSiteId]);
 
   useEffect(() => {
-    if (visible) {
-      resetForm(defaultSiteId);
-    }
-  }, [defaultSiteId, resetForm, visible]);
+    if (visible) resetForm();
+  }, [resetForm, visible]);
 
   const handleClose = (): void => {
-    resetForm(defaultSiteId);
+    resetForm();
     onClose();
   };
 
   const handleSave = async (): Promise<void> => {
     const parsedAmount = Number(amount);
-    const amountError = validateAmountIsPositive(parsedAmount);
-    if (amountError) {
-      setAmountHasError(true);
-      setDateHasError(false);
-      setError(amountError);
-      return;
-    }
-    const dateError = validateDateFormat(date);
-    if (dateError) {
-      setAmountHasError(false);
-      setDateHasError(true);
-      setError(dateError);
-      return;
-    }
-    setError(null);
-    setAmountHasError(false);
-    setDateHasError(false);
+    const aErr = validateAmountIsPositive(parsedAmount);
+    const dErr = aErr ? null : validateDateFormat(date);
+    setAmountError(aErr ?? undefined);
+    setDateError(dErr ?? undefined);
+    setSaveError(undefined);
+    if (aErr || dErr) return;
     setIsSaving(true);
     try {
       await onSave({
@@ -103,155 +96,79 @@ export const WorkerPaymentModal: React.FC<WorkerPaymentModalProps> = ({
       });
       handleClose();
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Could not save payment.";
-      setError(message);
+      setSaveError(
+        error instanceof Error ? error.message : "Could not save payment.",
+      );
     } finally {
       setIsSaving(false);
     }
   };
-  const handleDatePickerChange = (
-    _event: DateTimePickerEvent,
-    selectedDate?: Date,
-  ): void => {
-    setIsDatePickerVisible(false);
-    if (!selectedDate) {
-      return;
-    }
-    setDate(format(selectedDate, "yyyy-MM-dd"));
-  };
-  const getDatePickerValue = (): Date => {
-    const parsedDate = new Date(date);
-    if (Number.isNaN(parsedDate.getTime())) {
-      return new Date();
-    }
-    return parsedDate;
-  };
+
+  const pick = (set: (v: string | null) => void) => (key: string) =>
+    set(key || null);
 
   return (
-    <AppModal visible={visible} onRequestClose={handleClose}>
-      <View>
-        <AppText variant="subtitle" style={styles.title}>
-          Add worker payment
-        </AppText>
-        <AppInput
-          placeholder="Amount"
-          value={amount}
-          onChangeText={(value) => {
-            setAmount(value);
-            if (amountHasError) {
-              setAmountHasError(false);
-            }
+    <FormSheet
+      visible={visible}
+      title="Add payment"
+      onClose={handleClose}
+      onSave={handleSave}
+      saving={isSaving}
+      errorText={saveError}
+    >
+      <View style={{ rowGap: theme.spacing.lg }}>
+        <FormField
+          label="Amount"
+          prefix="₹"
+          errorText={amountError}
+          inputProps={{
+            value: amount,
+            onChangeText: (v) => {
+              setAmount(v);
+              setAmountError(undefined);
+            },
+            keyboardType: "decimal-pad",
+            placeholder: "0",
+            style: { fontSize: theme.typography.display, minHeight: 56 },
           }}
-          keyboardType="numeric"
-          error={amountHasError}
         />
-        <AppInput
-          placeholder="Date (YYYY-MM-DD)"
+        <DateField
+          label="Date"
           value={date}
-          onChangeText={(value) => {
-            setDate(value);
-            if (dateHasError) {
-              setDateHasError(false);
-            }
+          onChange={(v) => {
+            setDate(v);
+            setDateError(undefined);
           }}
-          style={styles.input}
-          error={dateHasError}
+          errorText={dateError}
         />
-        <AppButton
-          title="Pick date"
-          variant="secondary"
-          size="sm"
-          onPress={() => setIsDatePickerVisible(true)}
-          style={styles.datePickerButton}
+        <FormField
+          label="Description (optional)"
+          inputProps={{
+            value: description,
+            onChangeText: setDescription,
+            placeholder: "Add a note",
+          }}
         />
-        {isDatePickerVisible ? (
-          <DateTimePicker
-            mode="date"
-            value={getDatePickerValue()}
-            onChange={handleDatePickerChange}
-          />
-        ) : null}
-        <AppInput
-          placeholder="Description (optional)"
-          value={description}
-          onChangeText={setDescription}
-          style={styles.input}
-        />
-        <AppChipGroup
+        <ChipGroup
           label="Payment mode"
           value={paymentMode ?? ""}
-          onChange={(item: string) =>
-            setPaymentMode((previous: string | null) =>
-              previous === item ? null : item,
-            )
-          }
-          options={PAYMENT_MODES.map((item) => ({ key: item, label: item }))}
-          containerStyle={styles.chipGroupSection}
+          onChange={pick(setPaymentMode)}
+          options={toOptions(PAYMENT_MODES)}
         />
-        <AppChipGroup
-          label="Payment type (optional)"
+        <ChipGroup
+          label="Payment type"
           value={paymentType ?? ""}
-          onChange={(item: string) =>
-            setPaymentType((previous: string | null) =>
-              previous === item ? null : item,
-            )
-          }
-          options={PAYMENT_TYPES.map((item) => ({ key: item, label: item }))}
-          containerStyle={styles.chipGroupSection}
+          onChange={pick(setPaymentType)}
+          options={toOptions(PAYMENT_TYPES)}
         />
-        <AppChipGroup
-          label="Site (optional)"
-          value={selectedSiteId ?? "none"}
-          onChange={(siteId: string) =>
-            setSelectedSiteId(siteId === "none" ? null : siteId)
-          }
-          options={[
-            { key: "none", label: "None" },
-            ...sites.map((site) => ({ key: site.id, label: site.name })),
-          ]}
-          containerStyle={styles.chipGroupSection}
+        <SelectField
+          label="Site"
+          value={selectedSiteId}
+          onChange={setSelectedSiteId}
+          options={sites.map((site) => ({ key: site.id, label: site.name }))}
+          noneLabel="None"
         />
-        {!!error && (
-          <AppText variant="caption" tone="error" style={styles.errorText}>
-            {error}
-          </AppText>
-        )}
-        <View style={styles.actionRow}>
-          <AppButton title="Cancel" variant="secondary" onPress={handleClose} />
-          <AppButton
-            title="Save"
-            loading={isSaving}
-            onPress={handleSave}
-            disabled={isSaving}
-          />
-        </View>
       </View>
-    </AppModal>
+    </FormSheet>
   );
 };
-
-const styles = StyleSheet.create({
-  title: {
-    marginBottom: 12,
-  },
-  input: {
-    marginTop: 10,
-  },
-  datePickerButton: {
-    marginTop: 8,
-    alignSelf: "flex-start",
-  },
-  chipGroupSection: {
-    marginTop: 10,
-  },
-  errorText: {
-    marginTop: 8,
-  },
-  actionRow: {
-    marginTop: 16,
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 10,
-  },
-});

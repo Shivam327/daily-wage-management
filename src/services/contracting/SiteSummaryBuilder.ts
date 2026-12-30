@@ -13,7 +13,32 @@ export interface SiteSummary {
   profitOrLoss: number;
 }
 
+type Amounted = { amount: number };
+
 export const SiteSummaryBuilder = {
+  fromRows(
+    incomeRows: Amounted[],
+    expenseRows: Amounted[],
+    paymentRows: Amounted[],
+    attendanceRows: { status: string; wage?: number | null }[],
+  ): SiteSummary {
+    const sum = (rows: Amounted[]) => rows.reduce((t, r) => t + r.amount, 0);
+    const totalIncome = sum(incomeRows);
+    const totalExpenses = sum(expenseRows);
+    const totalWorkerPayments = sum(paymentRows);
+    const estimatedLaborCost = attendanceRows.reduce(
+      (t, r) => (r.status === "present" ? t + (r.wage ?? 0) : t),
+      0,
+    );
+    return {
+      totalIncome,
+      totalExpenses,
+      totalWorkerPayments,
+      estimatedLaborCost,
+      profitOrLoss: totalIncome - totalExpenses - totalWorkerPayments,
+    };
+  },
+
   async buildForMonth(siteId: string, month: string): Promise<SiteSummary> {
     const [incomeRows, expenseRows, paymentRows, attendanceRows] =
       await Promise.all([
@@ -22,54 +47,11 @@ export const SiteSummaryBuilder = {
         WorkerPaymentRepository.listBySiteAndMonth(siteId, month),
         AttendanceRepository.listBySiteAndMonth(siteId, month),
       ]);
-    const totalIncome = incomeRows.reduce((sum, row) => sum + row.amount, 0);
-    const totalExpenses = expenseRows.reduce((sum, row) => sum + row.amount, 0);
-    const totalWorkerPayments = paymentRows.reduce(
-      (sum, row) => sum + row.amount,
-      0,
+    return SiteSummaryBuilder.fromRows(
+      incomeRows,
+      expenseRows,
+      paymentRows,
+      attendanceRows,
     );
-    const estimatedLaborCost = attendanceRows.reduce((sum, row) => {
-      if (row.status === "present") {
-        return sum + row.workerDailyWage;
-      }
-      return sum;
-    }, 0);
-    const profitOrLoss = totalIncome - totalExpenses - totalWorkerPayments;
-    return {
-      totalIncome,
-      totalExpenses,
-      totalWorkerPayments,
-      estimatedLaborCost,
-      profitOrLoss,
-    };
-  },
-  async buildAllTime(siteId: string): Promise<SiteSummary> {
-    const [incomeRows, expenseRows, paymentRows, attendanceRows] =
-      await Promise.all([
-        SiteIncomeRepository.listBySite(siteId),
-        SiteExpenseRepository.listBySite(siteId),
-        WorkerPaymentRepository.listBySite(siteId),
-        AttendanceRepository.listBySite(siteId),
-      ]);
-    const totalIncome = incomeRows.reduce((sum, row) => sum + row.amount, 0);
-    const totalExpenses = expenseRows.reduce((sum, row) => sum + row.amount, 0);
-    const totalWorkerPayments = paymentRows.reduce(
-      (sum, row) => sum + row.amount,
-      0,
-    );
-    const estimatedLaborCost = attendanceRows.reduce((sum, row) => {
-      if (row.status === "present") {
-        return sum + row.workerDailyWage;
-      }
-      return sum;
-    }, 0);
-    const profitOrLoss = totalIncome - totalExpenses - totalWorkerPayments;
-    return {
-      totalIncome,
-      totalExpenses,
-      totalWorkerPayments,
-      estimatedLaborCost,
-      profitOrLoss,
-    };
   },
 };

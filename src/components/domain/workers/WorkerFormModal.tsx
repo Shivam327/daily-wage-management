@@ -1,7 +1,7 @@
-import { AppModal } from "@/components/overlay/AppModal";
-import { AppButton } from "@/components/ui/AppButton";
-import { AppInput } from "@/components/ui/AppInput";
-import { AppText } from "@/components/ui/AppText";
+import { FormSheet } from "@/components/overlay/FormSheet";
+import { FormField } from "@/components/ui/FormField";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { useAppTheme } from "@/theme/ThemeProvider";
 import type { WorkerStatus } from "@/models/types";
 import type { Worker } from "@/models";
 import {
@@ -11,7 +11,7 @@ import {
   validateRequiredName,
 } from "@/utils/validation";
 import React, { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 interface WorkerFormModalProps {
   visible: boolean;
@@ -32,6 +32,7 @@ export const WorkerFormModal: React.FC<WorkerFormModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { theme } = useAppTheme();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [dailyWage, setDailyWage] = useState("");
@@ -113,123 +114,92 @@ export const WorkerFormModal: React.FC<WorkerFormModalProps> = ({
   };
 
   return (
-    <AppModal visible={visible} onRequestClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled">
-        <AppText variant="subtitle" style={styles.title}>
-          {worker ? "Edit worker" : "Add worker"}
-        </AppText>
-        <AppInput
-          placeholder="Name"
-          value={name}
-          onChangeText={(value) => {
-            setName(value);
-            if (nameHasError) {
-              setNameHasError(false);
-            }
+    <FormSheet
+      visible={visible}
+      title={worker ? "Edit worker" : "Add worker"}
+      onClose={onClose}
+      onSave={handleSave}
+      saving={isSaving}
+      errorText={
+        error && !nameHasError && !phoneHasError && !dailyWageHasError
+          ? error
+          : undefined
+      }
+    >
+      <View style={{ rowGap: theme.spacing.lg }}>
+        <FormField
+          label="Name"
+          errorText={nameHasError ? (error ?? undefined) : undefined}
+          inputProps={{
+            value: name,
+            onChangeText: (value) => {
+              setName(value);
+              if (nameHasError) {
+                setNameHasError(false);
+              }
+            },
+            placeholder: "e.g. Ramesh Kumar",
+            autoCapitalize: "words",
           }}
-          error={nameHasError}
         />
-        <AppInput
-          placeholder="Phone"
-          value={phone}
-          onChangeText={(value) => {
-            setPhone(value);
-            if (phoneHasError) {
-              setPhoneHasError(false);
-            }
+        <FormField
+          label="Phone number"
+          errorText={phoneHasError ? (error ?? undefined) : undefined}
+          inputProps={{
+            value: phone,
+            onChangeText: (value) => {
+              setPhone(value);
+              if (phoneHasError) {
+                setPhoneHasError(false);
+              }
+            },
+            keyboardType: "phone-pad",
+            placeholder: "10-digit mobile number",
           }}
-          keyboardType="phone-pad"
-          style={styles.input}
-          error={phoneHasError}
         />
-        <AppInput
-          placeholder="Daily wage"
-          value={dailyWage}
-          onChangeText={(value) => {
-            setDailyWage(value);
-            if (dailyWageHasError) {
-              setDailyWageHasError(false);
-            }
+        <FormField
+          label="Daily wage"
+          prefix="₹"
+          errorText={dailyWageHasError ? (error ?? undefined) : undefined}
+          inputProps={{
+            value: dailyWage,
+            onChangeText: (value) => {
+              setDailyWage(value);
+              if (dailyWageHasError) {
+                setDailyWageHasError(false);
+              }
+            },
+            keyboardType: "decimal-pad",
+            placeholder: "0",
           }}
-          keyboardType="numeric"
-          style={styles.input}
-          error={dailyWageHasError}
         />
-        <AppInput
-          placeholder="Notes (optional)"
-          value={notes}
-          onChangeText={setNotes}
-          multiline
-          style={[styles.input, styles.notesInput]}
+        <FormField label="Status">
+          <SegmentedControl
+            value={status}
+            onChange={(value) => setStatus(value as WorkerStatus)}
+            options={[
+              { value: "active", label: "Active" },
+              { value: "inactive", label: "Inactive" },
+            ]}
+          />
+        </FormField>
+        <FormField
+          label="Notes (optional)"
+          inputProps={{
+            value: notes,
+            onChangeText: setNotes,
+            multiline: true,
+            style: styles.notesInput,
+          }}
         />
-        <AppText variant="caption" tone="secondary" style={styles.statusLabel}>
-          Status
-        </AppText>
-        <View style={styles.statusRow}>
-          <AppButton
-            title="Active"
-            size="sm"
-            variant={status === "active" ? "primary" : "secondary"}
-            onPress={() => setStatus("active")}
-            style={styles.statusButton}
-          />
-          <AppButton
-            title="Inactive"
-            size="sm"
-            variant={status === "inactive" ? "primary" : "secondary"}
-            onPress={() => setStatus("inactive")}
-            style={styles.statusButton}
-          />
-        </View>
-        {!!error && (
-          <AppText variant="caption" tone="error" style={styles.errorText}>
-            {error}
-          </AppText>
-        )}
-        <View style={styles.actionRow}>
-          <AppButton title="Cancel" variant="secondary" onPress={onClose} />
-          <AppButton
-            title="Save"
-            loading={isSaving}
-            onPress={handleSave}
-            disabled={isSaving}
-          />
-        </View>
-      </ScrollView>
-    </AppModal>
+      </View>
+    </FormSheet>
   );
 };
 
 const styles = StyleSheet.create({
-  title: {
-    marginBottom: 12,
-  },
-  input: {
-    marginTop: 10,
-  },
   notesInput: {
-    minHeight: 70,
+    minHeight: 72,
     textAlignVertical: "top",
-  },
-  statusLabel: {
-    marginTop: 12,
-    marginBottom: 8,
-  },
-  statusRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  statusButton: {
-    marginBottom: 6,
-  },
-  errorText: {
-    marginTop: 8,
-  },
-  actionRow: {
-    marginTop: 16,
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 10,
   },
 });

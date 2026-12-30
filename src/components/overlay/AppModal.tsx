@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { BlurView } from "expo-blur";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppTheme } from "@/theme/ThemeProvider";
 import { darkTheme } from "@/theme/theme";
 
@@ -26,23 +27,35 @@ export const AppModal: React.FC<Props> = ({
   children,
 }) => {
   const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const isDark = theme.colors.background === darkTheme.colors.background;
 
   return (
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType={animationType}
       onRequestClose={onRequestClose}
     >
       <View style={styles.root}>
         {/* Blurred backdrop */}
         <Pressable style={styles.blurPressable} onPress={onRequestClose}>
-          <BlurView
-            intensity={45}
-            tint={isDark ? "systemMaterialDark" : "systemMaterialLight"}
-            style={styles.blurBackdrop}
+          {/* Android renders no blur, so the scrim must be a real dim layer or the tab bar shows through */}
+          <View
+            style={[
+              styles.blurBackdrop,
+              { backgroundColor: theme.colors.primaryDeep, opacity: isDark ? 0.6 : 0.4 },
+            ]}
           />
+          {Platform.OS === "ios" ? (
+            <BlurView
+              intensity={30}
+              tint={isDark ? "systemMaterialDark" : "systemMaterialLight"}
+              style={styles.blurBackdrop}
+            />
+          ) : null}
         </Pressable>
 
         {/* Modal content */}
@@ -60,13 +73,10 @@ export const AppModal: React.FC<Props> = ({
             <Pressable
               style={[
                 styles.card,
+                theme.elevation.lg,
                 variant === "bottom" && styles.cardBottom,
-                {
-                  backgroundColor:
-                    variant === "bottom"
-                      ? theme.colors.cardBackground
-                      : theme.colors.cardBackground,
-                },
+                variant === "bottom" && { paddingBottom: insets.bottom },
+                { backgroundColor: theme.colors.surface1 },
               ]}
               onPress={(e) => {
                 e.stopPropagation();
@@ -98,10 +108,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   blurPressable: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   blurBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   contentWrapper: {
     flex: 1,
@@ -126,14 +136,6 @@ const styles = StyleSheet.create({
     minWidth: 320,
     alignSelf: "center",
     maxHeight: "90%",
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-    elevation: 5,
   },
   cardBottom: {
     borderRadius: 0,
@@ -146,7 +148,7 @@ const styles = StyleSheet.create({
   handleWrap: {
     width: "100%",
     alignItems: "center",
-    paddingTop: 10,
+    paddingTop: 8,
     paddingBottom: 4,
   },
   handle: {

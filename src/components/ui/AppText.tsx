@@ -2,7 +2,13 @@ import React from "react";
 import { StyleSheet, Text, TextProps, TextStyle } from "react-native";
 import { useAppTheme } from "@/theme/ThemeProvider";
 
-export type TextVariant = "title" | "subtitle" | "body" | "caption";
+export type TextVariant =
+  | "display"
+  | "amount"
+  | "title"
+  | "subtitle"
+  | "body"
+  | "caption";
 export type TextTone =
   | "primary"
   | "secondary"
@@ -22,7 +28,7 @@ export type AppTextProps = TextProps & {
 export const AppText: React.FC<AppTextProps> = ({
   variant = "body",
   tone = "primary",
-  weight = "regular",
+  weight,
   style,
   color,
   ...rest
@@ -31,6 +37,12 @@ export const AppText: React.FC<AppTextProps> = ({
 
   let variantStyle: TextStyle = {};
   switch (variant) {
+    case "display":
+      variantStyle = { fontSize: theme.typography.display };
+      break;
+    case "amount":
+      variantStyle = { fontSize: theme.typography.title };
+      break;
     case "title":
       variantStyle = {
         fontSize: theme.typography.title,
@@ -78,19 +90,14 @@ export const AppText: React.FC<AppTextProps> = ({
       break;
   }
 
-  let fontWeight: TextStyle["fontWeight"];
-  switch (weight) {
-    case "semibold":
-      fontWeight = "600";
-      break;
-    case "bold":
-      fontWeight = "700";
-      break;
-    case "regular":
-    default:
-      fontWeight = "400";
-      break;
-  }
+  // Only 2 weights: legacy "bold" maps to semibold. display/amount default to semibold.
+  const semibold =
+    weight === "semibold" ||
+    weight === "bold" ||
+    (weight === undefined && (variant === "display" || variant === "amount"));
+  const fontWeight: TextStyle["fontWeight"] = semibold
+    ? theme.fontWeight.semibold
+    : theme.fontWeight.regular;
 
   const baseStyle: TextStyle = {
     ...styles.base,

@@ -1,5 +1,12 @@
 import type { Attendance, AttendanceStatus, Site, Worker } from "@/models";
+import { addMonthsToMonthString } from "@/utils/date";
+import { round2 } from "@/utils/formatters";
 import { executeSql, mapRows } from "./common";
+
+const monthRange = (month: string): [string, string] => [
+  `${month}-01`,
+  `${addMonthsToMonthString(month, 1)}-01`,
+];
 
 const tableName = "attendance";
 const baseQuery = `SELECT * FROM ${tableName}`;
@@ -71,10 +78,11 @@ export const AttendanceRepository = {
 
   async upsert(record: Attendance): Promise<void> {
     await executeSql(
-      `INSERT INTO ${tableName} (id, workerId, siteId, date, status, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO ${tableName} (id, workerId, siteId, date, status, wage, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, COALESCE(?, (SELECT dailyWage FROM workers WHERE id = ?)), ?, ?)
        ON CONFLICT(workerId, siteId, date) DO UPDATE SET
          status = excluded.status,
+         wage = COALESCE(${tableName}.wage, excluded.wage),
          updatedAt = excluded.updatedAt;`,
       [
         record.id,
@@ -82,9 +90,18 @@ export const AttendanceRepository = {
         record.siteId,
         record.date,
         record.status,
+        record.wage == null ? null : round2(record.wage),
+        record.workerId,
         record.createdAt,
         record.updatedAt,
       ],
+    );
+  },
+
+  async delete(workerId: string, siteId: string, date: string): Promise<void> {
+    await executeSql(
+      `DELETE FROM ${tableName} WHERE workerId = ? AND siteId = ? AND date = ?;`,
+      [workerId, siteId, date],
     );
   },
 
@@ -101,8 +118,8 @@ export const AttendanceRepository = {
     month: string,
   ): Promise<Attendance[]> {
     const result = await executeSql<any>(
-      `${baseQuery} WHERE workerId = ? AND date LIKE ? ORDER BY date DESC;`,
-      [workerId, `${month}%`],
+      `${baseQuery} WHERE workerId = ? AND date >= ? AND date < ? ORDER BY date DESC;`,
+      [workerId, ...monthRange(month)],
     );
     return mapRows<Attendance>(result);
   },
@@ -133,9 +150,9 @@ export const AttendanceRepository = {
       `SELECT a.*, w.name AS workerName, w.dailyWage AS workerDailyWage
        FROM ${tableName} a
        JOIN workers w ON w.id = a.workerId
-       WHERE a.siteId = ? AND a.date LIKE ?
+       WHERE a.siteId = ? AND a.date >= ? AND a.date < ?
        ORDER BY a.date DESC, w.name ASC;`,
-      [siteId, `${month}%`],
+      [siteId, ...monthRange(month)],
     );
     return mapRows<AttendanceWithWorker>(result);
   },
@@ -156,12 +173,7 @@ export const AttendanceRepository = {
       `SELECT
          COALESCE(SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END), 0) AS present,
          COALESCE(SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent,
-         COALESCE(SUM(
-           CASE
-             WHEN a.status = 'present' THEN w.dailyWage
-             ELSE 0
-           END
-         ), 0) AS totalCost
+         COALESCE(SUM(CASE WHEN a.status = 'present' THEN COALESCE(a.wage, 0) ELSE 0 END), 0) AS totalCost
        FROM ${tableName} a
        JOIN workers w ON w.id = a.workerId
        WHERE a.date = ?;`,
@@ -177,12 +189,7 @@ export const AttendanceRepository = {
          s.name AS siteName,
          COALESCE(SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END), 0) AS present,
          COALESCE(SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent,
-         COALESCE(SUM(
-           CASE
-             WHEN a.status = 'present' THEN w.dailyWage
-             ELSE 0
-           END
-         ), 0) AS wageCost
+         COALESCE(SUM(CASE WHEN a.status = 'present' THEN COALESCE(a.wage, 0) ELSE 0 END), 0) AS wageCost
        FROM ${tableName} a
        JOIN sites s ON s.id = a.siteId
        JOIN workers w ON w.id = a.workerId
@@ -200,19 +207,14 @@ export const AttendanceRepository = {
          s.name AS siteName,
          COALESCE(SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END), 0) AS present,
          COALESCE(SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent,
-         COALESCE(SUM(
-           CASE
-             WHEN a.status = 'present' THEN w.dailyWage
-             ELSE 0
-           END
-         ), 0) AS wageCost
+         COALESCE(SUM(CASE WHEN a.status = 'present' THEN COALESCE(a.wage, 0) ELSE 0 END), 0) AS wageCost
        FROM ${tableName} a
        JOIN sites s ON s.id = a.siteId
        JOIN workers w ON w.id = a.workerId
-       WHERE a.date LIKE ?
+       WHERE a.date >= ? AND a.date < ?
        GROUP BY s.id, s.name
        ORDER BY s.name ASC;`,
-      [`${month}%`],
+      monthRange(month),
     );
     return mapRows<SiteMonthlyCount>(result);
   },
@@ -224,18 +226,13 @@ export const AttendanceRepository = {
          w.dailyWage AS dailyWage,
          COALESCE(SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END), 0) AS presentDays,
          COALESCE(SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END), 0) AS absentDays,
-         COALESCE(SUM(
-           CASE
-             WHEN a.status = 'present' THEN w.dailyWage
-             ELSE 0
-           END
-         ), 0) AS totalEarned
+         COALESCE(SUM(CASE WHEN a.status = 'present' THEN COALESCE(a.wage, 0) ELSE 0 END), 0) AS totalEarned
        FROM ${tableName} a
        JOIN workers w ON w.id = a.workerId
-       WHERE a.date LIKE ?
+       WHERE a.date >= ? AND a.date < ?
        GROUP BY w.id, w.name, w.dailyWage
        ORDER BY w.name ASC;`,
-      [`${month}%`],
+      monthRange(month),
     );
     return mapRows<WorkerMonthlyStat>(result);
   },
@@ -247,12 +244,7 @@ export const AttendanceRepository = {
          w.dailyWage AS dailyWage,
          COALESCE(SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END), 0) AS present,
          COALESCE(SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent,
-         COALESCE(SUM(
-           CASE
-             WHEN a.status = 'present' THEN w.dailyWage
-             ELSE 0
-           END
-         ), 0) AS wageCost,
+         COALESCE(SUM(CASE WHEN a.status = 'present' THEN COALESCE(a.wage, 0) ELSE 0 END), 0) AS wageCost,
          COALESCE(COUNT(DISTINCT a.siteId), 0) AS siteCount
        FROM ${tableName} a
        JOIN workers w ON w.id = a.workerId
@@ -307,18 +299,13 @@ export const AttendanceRepository = {
          w.dailyWage AS dailyWage,
          COALESCE(SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END), 0) AS presentDays,
          COALESCE(SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END), 0) AS absentDays,
-         COALESCE(SUM(
-           CASE
-             WHEN a.status = 'present' THEN w.dailyWage
-             ELSE 0
-           END
-         ), 0) AS totalEarned
+         COALESCE(SUM(CASE WHEN a.status = 'present' THEN COALESCE(a.wage, 0) ELSE 0 END), 0) AS totalEarned
        FROM ${tableName} a
        JOIN workers w ON w.id = a.workerId
-       WHERE a.siteId = ? AND a.date LIKE ?
+       WHERE a.siteId = ? AND a.date >= ? AND a.date < ?
        GROUP BY w.id, w.name, w.dailyWage
        ORDER BY w.name ASC;`,
-      [siteId, `${month}%`],
+      [siteId, ...monthRange(month)],
     );
     return mapRows<WorkerMonthlyStat>(result);
   },
@@ -332,30 +319,15 @@ export const AttendanceRepository = {
          s.name AS siteName,
          COALESCE(SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END), 0) AS presentDays,
          COALESCE(SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END), 0) AS absentDays,
-         COALESCE(SUM(
-           CASE
-             WHEN a.status = 'present' THEN w.dailyWage
-             ELSE 0
-           END
-         ), 0) AS totalEarned
+         COALESCE(SUM(CASE WHEN a.status = 'present' THEN COALESCE(a.wage, 0) ELSE 0 END), 0) AS totalEarned
        FROM ${tableName} a
        JOIN sites s ON s.id = a.siteId
        JOIN workers w ON w.id = a.workerId
-       WHERE a.workerId = ? AND a.date LIKE ?
+       WHERE a.workerId = ? AND a.date >= ? AND a.date < ?
        GROUP BY s.id, s.name
        ORDER BY s.name ASC;`,
-      [workerId, `${month}%`],
+      [workerId, ...monthRange(month)],
     );
     return mapRows<WorkerMonthlySite>(result);
-  },
-
-  countStatuses(records: Attendance[]): Record<AttendanceStatus, number> {
-    return records.reduce(
-      (acc, row) => {
-        acc[row.status] += 1;
-        return acc;
-      },
-      { present: 0, absent: 0 },
-    );
   },
 };

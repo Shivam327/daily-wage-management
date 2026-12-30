@@ -8,3 +8,4 @@ export * from "./attendance";
 export * from "./siteIncome";
 export * from "./siteExpense";
 export * from "./workerPayment";
+export * from "./bill";

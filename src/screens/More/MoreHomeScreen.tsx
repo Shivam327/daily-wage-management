@@ -1,15 +1,12 @@
 import {
-  AppCard,
   AppContentContainer,
-  AppHeader,
-  AppIcon,
   AppScreen,
-  AppText,
+  ListItem,
+  ScreenHeader,
 } from "@/components";
-import { useAppTheme } from "@/theme";
-import { StackScreenProps } from "@react-navigation/stack";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { RowGroup, RowIcon } from "../Settings/RowGroup";
 
 type MoreStackParamList = {
   MoreHome: undefined;
@@ -18,134 +15,90 @@ type MoreStackParamList = {
   Export: undefined;
   About: undefined;
   SiteTypes: undefined;
+  ItemCatalogue: undefined;
+  BusinessDetails: undefined;
+  BillTemplates: undefined;
+  AllBills: undefined;
   ImportWorkersFromContacts: undefined;
 };
 
 type Props = StackScreenProps<MoreStackParamList, "MoreHome">;
 
-export const MoreHomeScreen: React.FC<Props> = ({ navigation }) => {
-  const { theme } = useAppTheme();
-
-  return (
-    <AppScreen>
-      <AppContentContainer>
-        <AppHeader title="More" />
-        <View style={styles.cardsContainer}>
-          <TouchableOpacity
-            onPress={() => navigation.navigate("Insights")}
-            style={styles.cardWrapper}
-          >
-            <AppCard style={styles.card}>
-              <View style={styles.cardContent}>
-                <AppIcon
-                  name="insights"
-                  size={32}
-                  color={theme.colors.primary}
-                />
-                <AppText variant="subtitle" style={styles.cardTitle}>
-                  Insights
-                </AppText>
-                <AppText variant="caption" style={styles.cardSubtitle}>
-                  View analytics and reports
-                </AppText>
-              </View>
-            </AppCard>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => navigation.navigate("Settings")}
-            style={styles.cardWrapper}
-          >
-            <AppCard style={styles.card}>
-              <View style={styles.cardContent}>
-                <AppIcon
-                  name="settings"
-                  size={32}
-                  color={theme.colors.primary}
-                />
-                <AppText variant="subtitle" style={styles.cardTitle}>
-                  Settings
-                </AppText>
-                <AppText variant="caption" style={styles.cardSubtitle}>
-                  Manage preferences and data
-                </AppText>
-              </View>
-            </AppCard>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => navigation.navigate("Export")}
-            style={styles.cardWrapper}
-          >
-            <AppCard style={styles.card}>
-              <View style={styles.cardContent}>
-                <AppIcon name="export" size={32} color={theme.colors.primary} />
-                <AppText variant="subtitle" style={styles.cardTitle}>
-                  Export data
-                </AppText>
-                <AppText variant="caption" style={styles.cardSubtitle}>
-                  CSV exports for sites, workers, and finances
-                </AppText>
-              </View>
-            </AppCard>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => navigation.navigate("SiteTypes")}
-            style={styles.cardWrapper}
-          >
-            <AppCard style={styles.card}>
-              <View style={styles.cardContent}>
-                <AppIcon name="list" size={32} color={theme.colors.primary} />
-                <AppText variant="subtitle" style={styles.cardTitle}>
-                  Site types
-                </AppText>
-                <AppText variant="caption" style={styles.cardSubtitle}>
-                  Manage site type master list
-                </AppText>
-              </View>
-            </AppCard>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => navigation.navigate("ImportWorkersFromContacts")}
-            style={styles.cardWrapper}
-          >
-            <AppCard style={styles.card}>
-              <View style={styles.cardContent}>
-                <AppIcon name="import" size={32} color={theme.colors.primary} />
-                <AppText variant="subtitle" style={styles.cardTitle}>
-                  Import workers
-                </AppText>
-                <AppText variant="caption" style={styles.cardSubtitle}>
-                  Import workers directly from phone contacts
-                </AppText>
-              </View>
-            </AppCard>
-          </TouchableOpacity>
-        </View>
-      </AppContentContainer>
-    </AppScreen>
-  );
-};
-
-const styles = StyleSheet.create({
-  cardsContainer: {
-    marginTop: 24,
-  },
-  cardWrapper: {
-    marginBottom: 16,
-  },
-  card: {
-    padding: 20,
-  },
-  cardContent: {
-    alignItems: "center",
-  },
-  cardTitle: {
-    marginTop: 12,
-    marginBottom: 4,
-  },
-  cardSubtitle: {
-    textAlign: "center",
-  },
-});
+export const MoreHomeScreen: React.FC<Props> = ({ navigation }) => (
+  <AppScreen scroll>
+    <ScreenHeader title="More" />
+    <AppContentContainer>
+      <RowGroup title="Reports">
+        <ListItem
+          leading={<RowIcon name="insights" />}
+          title="Insights"
+          subtitle="See how your sites and workers are doing"
+          chevron
+          onPress={() => navigation.navigate("Insights")}
+        />
+        <ListItem
+          leading={<RowIcon name="export" />}
+          title="Export"
+          subtitle="Save your records as spreadsheet files"
+          chevron
+          onPress={() => navigation.navigate("Export")}
+        />
+      </RowGroup>
+      <RowGroup title="Data">
+        <ListItem
+          leading={<RowIcon name="import" />}
+          title="Import workers"
+          subtitle="Add workers from your phone contacts"
+          chevron
+          onPress={() => navigation.navigate("ImportWorkersFromContacts")}
+        />
+        <ListItem
+          leading={<RowIcon name="list" />}
+          title="Site types"
+          subtitle="Edit the types you can pick for a site"
+          chevron
+          onPress={() => navigation.navigate("SiteTypes")}
+        />
+      </RowGroup>
+      <RowGroup title="Billing">
+        <ListItem
+          leading={<RowIcon name="statement" />}
+          title="All bills"
+          subtitle="Every bill across your sites"
+          chevron
+          onPress={() => navigation.navigate("AllBills")}
+        />
+        <ListItem
+          leading={<RowIcon name="list" />}
+          title="Area templates"
+          subtitle="Standard lists to copy into a bill area"
+          chevron
+          onPress={() => navigation.navigate("BillTemplates")}
+        />
+        <ListItem
+          leading={<RowIcon name="money" />}
+          title="Item catalogue"
+          subtitle="Items you reuse on bills"
+          chevron
+          onPress={() => navigation.navigate("ItemCatalogue")}
+        />
+        <ListItem
+          leading={<RowIcon name="statement" />}
+          title="Business details"
+          subtitle="Name and phone shown on bill PDFs"
+          chevron
+          onPress={() => navigation.navigate("BusinessDetails")}
+        />
+      </RowGroup>
+      <RowGroup title="App">
+        <ListItem
+          leading={<RowIcon name="settings" />}
+          title="Settings"
+          subtitle="Theme, PIN lock, backup"
+          chevron
+          onPress={() => navigation.navigate("Settings")}
+        />
+      </RowGroup>
+    </AppContentContainer>
+  </AppScreen>
+);

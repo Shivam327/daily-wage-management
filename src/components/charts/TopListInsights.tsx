@@ -3,7 +3,7 @@ import { View, StyleSheet } from "react-native";
 import { useAppTheme } from "@/theme/ThemeProvider";
 import { AppText } from "@/components/ui/AppText";
 import { AppInsetDivider } from "@/components/layout/AppDivider";
-import { spacing } from "@/utils/theme";
+import { spacing } from "@/theme/theme";
 import type { NamedValue } from "./types";
 
 interface TopListInsightsProps {

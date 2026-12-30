@@ -11,9 +11,10 @@ export interface WorkerSummary {
 const createSummary = (params: {
   presentDays: number;
   dailyWage: number;
+  totalEarned: number;
   totalPaid: number;
 }): WorkerSummary => {
-  const totalEarned = params.presentDays * params.dailyWage;
+  const { totalEarned } = params;
   const balance = totalEarned - params.totalPaid;
   return {
     presentDays: params.presentDays,
@@ -34,9 +35,14 @@ export const WorkerSummaryBuilder = {
       AttendanceRepository.listByWorkerAndMonth(workerId, month),
       WorkerPaymentRepository.listByWorkerAndMonth(workerId, month),
     ]);
-    const presentDays = attendanceRows.filter(
+    const presentRows = attendanceRows.filter(
       (attendanceRow) => attendanceRow.status === "present",
-    ).length;
+    );
+    const presentDays = presentRows.length;
+    const totalEarned = presentRows.reduce(
+      (sum, row) => sum + (row.wage ?? dailyWage),
+      0,
+    );
     const totalPaid = paymentRows.reduce(
       (sum, paymentRow) => sum + paymentRow.amount,
       0,
@@ -44,6 +50,7 @@ export const WorkerSummaryBuilder = {
     return createSummary({
       presentDays,
       dailyWage,
+      totalEarned,
       totalPaid,
     });
   },
@@ -52,9 +59,14 @@ export const WorkerSummaryBuilder = {
       AttendanceRepository.listByWorker(workerId),
       WorkerPaymentRepository.listByWorker(workerId),
     ]);
-    const presentDays = attendanceRows.filter(
+    const presentRows = attendanceRows.filter(
       (attendanceRow) => attendanceRow.status === "present",
-    ).length;
+    );
+    const presentDays = presentRows.length;
+    const totalEarned = presentRows.reduce(
+      (sum, row) => sum + (row.wage ?? dailyWage),
+      0,
+    );
     const totalPaid = paymentRows.reduce(
       (sum, paymentRow) => sum + paymentRow.amount,
       0,
@@ -62,6 +74,7 @@ export const WorkerSummaryBuilder = {
     return createSummary({
       presentDays,
       dailyWage,
+      totalEarned,
       totalPaid,
     });
   },

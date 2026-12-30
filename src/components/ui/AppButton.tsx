@@ -46,11 +46,9 @@ export const AppButton: React.FC<Props> = ({
 
   const { backgroundColor, borderColor, textColor } = getButtonColors(
     theme,
-    variant,
-    disabled
+    variant
   );
-
-  const { paddingVertical, paddingHorizontal } = getButtonSize(theme, size);
+  const { height, paddingHorizontal } = getButtonSize(theme, size);
 
   const handlePress = (event: GestureResponderEvent) => {
     if (disabled || loading) return;
@@ -64,16 +62,18 @@ export const AppButton: React.FC<Props> = ({
       accessibilityRole="button"
       accessibilityLabel={rest.accessibilityLabel ?? title}
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      hitSlop={size === "sm" ? { top: 4, bottom: 4 } : undefined}
       style={({ pressed }) => [
         styles.base,
         {
-          paddingVertical,
+          height,
           paddingHorizontal,
-          borderRadius: theme.radius.lg,
-          columnGap: theme.spacing.xs,
+          borderRadius: theme.radius.md,
+          columnGap: theme.spacing.sm,
           backgroundColor,
           borderColor,
-          opacity: pressed && !disabled ? 0.85 : disabled ? 0.4 : 1,
+          // single disabled style; loading keeps full opacity
+          opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
           width: fullWidth ? "100%" : undefined,
           alignSelf: fullWidth ? "stretch" : "flex-start",
         },
@@ -86,10 +86,9 @@ export const AppButton: React.FC<Props> = ({
         <ActivityIndicator
           size="small"
           color={textColor}
-          style={styles.loadingIndicator}
         />
       ) : null}
-      <AppText variant="body" style={[styles.text, { color: textColor }]}>
+      <AppText variant="body" weight="semibold" style={{ color: textColor }}>
         {title}
       </AppText>
       {iconRight && <View style={styles.icon}>{iconRight}</View>}
@@ -97,93 +96,57 @@ export const AppButton: React.FC<Props> = ({
   );
 };
 
-const getButtonColors = (
-  theme: Theme,
-  variant: ButtonVariant,
-  disabled: boolean
-) => {
-  if (disabled) {
-    return {
-      backgroundColor: theme.colors.surface,
-      borderColor: theme.colors.border,
-      textColor: theme.colors.textSecondary,
-    };
-  }
-
+const getButtonColors = (theme: Theme, variant: ButtonVariant) => {
   switch (variant) {
-    case "primary":
-      return {
-        backgroundColor: theme.colors.primary,
-        borderColor: theme.colors.primary,
-        textColor: "#ffffff",
-      };
     case "secondary":
       return {
-        backgroundColor: theme.colors.surface,
+        backgroundColor: theme.colors.surface1,
         borderColor: theme.colors.primary,
         textColor: theme.colors.primary,
       };
-    case "ghost":
+    case "ghost": // no border, tinted label only
       return {
         backgroundColor: "transparent",
-        borderColor: theme.colors.primary,
+        borderColor: "transparent",
         textColor: theme.colors.primary,
       };
     case "danger":
       return {
         backgroundColor: theme.colors.error,
         borderColor: theme.colors.error,
-        textColor: "#ffffff",
+        textColor: theme.colors.surface1,
       };
+    case "primary":
     default:
       return {
         backgroundColor: theme.colors.primary,
         borderColor: theme.colors.primary,
-        textColor: "#ffffff",
+        textColor: theme.colors.onPrimary,
       };
   }
 };
 
+// Heights: sm 36 (hitSlop to 44), md 44, lg 52.
 const getButtonSize = (theme: Theme, size: ButtonSize) => {
   switch (size) {
     case "sm":
-      return {
-        paddingVertical: theme.spacing.xs,
-        paddingHorizontal: theme.spacing.sm,
-      };
-    case "md":
-      return {
-        paddingVertical: theme.spacing.sm,
-        paddingHorizontal: theme.spacing.md,
-      };
+      return { height: 36, paddingHorizontal: theme.spacing.md };
     case "lg":
-      return {
-        paddingVertical: theme.spacing.md,
-        paddingHorizontal: theme.spacing.lg,
-      };
+      return { height: 52, paddingHorizontal: theme.spacing.xl };
+    case "md":
     default:
-      return {
-        paddingVertical: theme.spacing.sm,
-        paddingHorizontal: theme.spacing.md,
-      };
+      return { height: 44, paddingHorizontal: theme.spacing.lg };
   }
 };
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 44,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
   },
-  text: {
-    fontWeight: "600",
-  },
   icon: {
     marginHorizontal: 2,
-  },
-  loadingIndicator: {
-    marginRight: 8,
   },
 });

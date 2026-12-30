@@ -6,6 +6,8 @@ export interface Attendance {
   siteId: string;
   date: string;
   status: AttendanceStatus;
+  /** Daily wage frozen at save time; optional on input (old backups). */
+  wage?: number | null;
   createdAt: string;
   updatedAt: string;
 }

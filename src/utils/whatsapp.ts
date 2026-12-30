@@ -1,6 +1,7 @@
 import type { SiteExpense, SiteIncome } from "@/models";
 import { format, parseISO } from "date-fns";
 import { Linking } from "react-native";
+import { formatBillMoney, formatMoney } from "@/utils/formatters";
 
 type WorkerPaymentStatementRow = {
   date: string;
@@ -35,12 +36,7 @@ const formatStatementDate = (dateString: string): string => {
   }
 };
 
-const formatAmount = (amount: number): string => {
-  const formatted = new Intl.NumberFormat("en-IN", {
-    maximumFractionDigits: 0,
-  }).format(amount);
-  return `Rs ${formatted}`;
-};
+const formatAmount = (amount: number): string => formatMoney(amount);
 
 const normalizeValue = (value: string | null | undefined): string => {
   return value?.trim() ?? "";
@@ -90,7 +86,7 @@ const buildFooter = (
     STATEMENT_SEPARATOR,
     `*${totalLabel}: ${formatAmount(totalAmount)} | ${entryCount} entries*`,
     "",
-    "_— Sent via SevaFlow_",
+    "_— Sent via Contractor Flow_",
   ];
 };
 
@@ -98,7 +94,7 @@ const buildEmptyRows = (): string[] => {
   return ["No entries for selected period."];
 };
 
-const normalizeWhatsAppPhone = ({
+export const normalizeWhatsAppPhone = ({
   phone,
   defaultCountryCode = "91",
 }: WhatsAppOpenParams): string => {
@@ -106,10 +102,12 @@ const normalizeWhatsAppPhone = ({
   if (!digitsOnly) {
     throw new Error("Recipient phone format is invalid.");
   }
-  if (digitsOnly.length === 10) {
-    return `${defaultCountryCode}${digitsOnly}`;
+  const hadPlus = phone.trim().startsWith("+");
+  const national = hadPlus ? digitsOnly : digitsOnly.replace(/^0/, "");
+  if (national.length === 10) {
+    return `${defaultCountryCode}${national}`;
   }
-  return digitsOnly;
+  return national;
 };
 
 export const buildPaymentNotification = (params: {
@@ -120,7 +118,7 @@ export const buildPaymentNotification = (params: {
   paymentType: string | null;
 }): string => {
   const paymentTypeSuffix = params.paymentType ? ` as ${params.paymentType}` : "";
-  return `Hi ${params.workerName}, payment of Rs ${params.amount} has been made on ${params.date} via ${params.paymentMode}${paymentTypeSuffix}.`;
+  return `Hi ${params.workerName}, payment of ${formatAmount(params.amount)} has been made on ${params.date} via ${params.paymentMode}${paymentTypeSuffix}.`;
 };
 
 export const buildSiteIncomeStatement = (params: {
@@ -228,7 +226,7 @@ export const buildWorkerPaymentStatement = (params: {
     `Earned: ${formatAmount(params.summary.totalEarned)} | Paid: ${formatAmount(params.summary.totalPaid)}`,
     `*Balance: ${formatAmount(params.summary.balance)}*`,
     "",
-    "_— Sent via SevaFlow_",
+    "_— Sent via Contractor Flow_",
   ].join("\n");
 };
 
@@ -263,4 +261,24 @@ export const openWhatsAppWithMessage = async (params: {
     throw new Error("Could not open WhatsApp.");
   }
   await Linking.openURL(url);
+};
+
+export const buildBillMessage = (params: {
+  billNumber: string;
+  docType?: "bill" | "quotation";
+  siteName: string;
+  total: number;
+  paid: number;
+  due: number;
+  points?: number;
+  feet?: number;
+  labels?: { measure1Label: string; measure2Label: string };
+}): string => {
+  const l1 = params.labels?.measure1Label ?? "Points";
+  const l2 = params.labels?.measure2Label ?? "Running ft";
+  const measures =
+    params.points !== undefined || params.feet !== undefined
+      ? `\n${l1}: ${params.points ?? 0}, ${l2}: ${params.feet ?? 0}`
+      : "";
+  return `${params.docType === "quotation" ? "Quotation" : "Bill"} ${params.billNumber} - ${params.siteName}${measures}\nTotal: ${formatBillMoney(params.total)}\nPaid: ${formatBillMoney(params.paid)}\nDue: ${formatBillMoney(params.due)}`;
 };

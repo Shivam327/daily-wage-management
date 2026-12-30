@@ -26,9 +26,11 @@ export type AppIconName =
   | "statement"
   | "back"
   | "forward"
+  | "down"
   | "close"
   | "check"
-  | "search";
+  | "search"
+  | "lock";
 
 export interface AppIconProps {
   name: AppIconName;
@@ -36,11 +38,7 @@ export interface AppIconProps {
   color?: string;
 }
 
-export const AppIcon: React.FC<AppIconProps> = ({
-  name,
-  size = 20,
-  color,
-}) => {
+export const AppIcon: React.FC<AppIconProps> = ({ name, size = 20, color }) => {
   const { theme } = useAppTheme();
 
   const map: Record<AppIconName, string> = {
@@ -67,9 +65,11 @@ export const AppIcon: React.FC<AppIconProps> = ({
     statement: "document-text-outline",
     back: "chevron-back",
     forward: "chevron-forward",
+    down: "chevron-down",
     close: "close-outline",
     check: "checkmark-circle",
     search: "search-outline",
+    lock: "lock-closed-outline",
   };
 
   return (
@@ -80,5 +80,3 @@ export const AppIcon: React.FC<AppIconProps> = ({
     />
   );
 };
-
-

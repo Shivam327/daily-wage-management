@@ -1,7 +1,10 @@
 import Toast, { type ToastConfig } from "react-native-toast-message";
 import { useAppTheme } from "@/theme/ThemeProvider";
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { AppText } from "@/components/ui/AppText";
+import { StyleSheet, View } from "react-native";
+import { AppIcon } from "@/components/ui/AppIcon";
+import { IconButton } from "@/components/ui/IconButton";
 
 type ToastKind = "success" | "error" | "info";
 
@@ -28,14 +31,14 @@ const ToastMessage: React.FC<ToastMessageProps> = ({ text, kind }) => {
         },
       ]}
     >
-      <Text style={[styles.text, { color: theme.colors.textPrimary }]}>
+      <AppText weight="semibold" style={styles.text}>
         {text}
-      </Text>
-      <TouchableOpacity onPress={() => Toast.hide()}>
-        <Text style={[styles.close, { color: theme.colors.textSecondary }]}>
-          ✕
-        </Text>
-      </TouchableOpacity>
+      </AppText>
+      <IconButton
+        accessibilityLabel="Dismiss"
+        onPress={() => Toast.hide()}
+        icon={<AppIcon name="close" size={20} color={theme.colors.textSecondary} />}
+      />
     </View>
   );
 };
@@ -88,11 +91,5 @@ const styles = StyleSheet.create({
   },
   text: {
     flex: 1,
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  close: {
-    marginLeft: 12,
-    fontSize: 16,
   },
 });

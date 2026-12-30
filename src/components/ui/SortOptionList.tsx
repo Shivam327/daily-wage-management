@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { AppIcon } from "@/components/ui/AppIcon";
 import { AppText } from "@/components/ui/AppText";
 import { useAppTheme } from "@/theme/ThemeProvider";
 
@@ -12,7 +13,7 @@ type SortOptionListProps = {
   value: string;
   options: SortOption[];
   onChange: (key: string) => void;
-  label?: string;
+  label?: string | null; // null hides the heading
 };
 
 export const SortOptionList: React.FC<SortOptionListProps> = ({
@@ -24,64 +25,64 @@ export const SortOptionList: React.FC<SortOptionListProps> = ({
   const { theme } = useAppTheme();
   return (
     <View>
-      <AppText variant="caption" tone="secondary">
-        {label}
-      </AppText>
-      <View style={[styles.list, { borderColor: theme.colors.border }]}>
-        {options.map((item: SortOption, index: number) => {
-          const isSelected: boolean = item.key === value;
+      {label ? (
+        <AppText variant="caption" tone="secondary">
+          {label}
+        </AppText>
+      ) : null}
+      <View
+        style={[
+          styles.list,
+          {
+            borderColor: theme.colors.border,
+            borderRadius: theme.radius.md,
+            marginTop: label ? theme.spacing.sm : 0,
+          },
+        ]}
+      >
+        {options.map((item, index) => {
+          const selected = item.key === value;
           return (
-            <View key={item.key}>
-              <TouchableOpacity
-                onPress={() => onChange(item.key)}
-                style={styles.listItem}
-                activeOpacity={0.7}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isSelected }}
-                accessibilityLabel={item.label}
+            <Pressable
+              key={item.key}
+              onPress={() => onChange(item.key)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              accessibilityLabel={item.label}
+              style={({ pressed }) => [
+                styles.item,
+                {
+                  paddingHorizontal: theme.spacing.lg,
+                  columnGap: theme.spacing.md,
+                  backgroundColor: pressed
+                    ? theme.colors.surface2
+                    : selected
+                      ? theme.tones.primary.bg
+                      : "transparent",
+                  borderBottomWidth:
+                    index < options.length - 1 ? StyleSheet.hairlineWidth : 0,
+                  borderBottomColor: theme.colors.border,
+                },
+              ]}
+            >
+              <AppText
+                variant="body"
+                weight={selected ? "semibold" : "regular"}
+                numberOfLines={1}
+                style={styles.label}
               >
-                <View style={styles.radioContainer}>
-                  <View
-                    style={[
-                      styles.radioOuter,
-                      {
-                        borderColor: isSelected
-                          ? theme.colors.primary
-                          : theme.colors.border,
-                        backgroundColor: theme.colors.background,
-                      },
-                    ]}
-                  >
-                    {isSelected && (
-                      <View
-                        style={[
-                          styles.radioInner,
-                          { backgroundColor: theme.colors.primary },
-                        ]}
-                      />
-                    )}
-                  </View>
-                </View>
-                <AppText
-                  variant="body"
-                  style={[
-                    styles.listItemText,
-                    {
-                      color: isSelected
-                        ? theme.colors.primary
-                        : theme.colors.textPrimary,
-                    },
-                  ]}
-                >
-                  {item.label}
-                </AppText>
-              </TouchableOpacity>
-              {index < options.length - 1 && (
-                <View
-                  style={[styles.separator, { backgroundColor: theme.colors.border }]}
-                />
-              )}
-            </View>
+                {item.label}
+              </AppText>
+              <View style={styles.check}>
+                {selected ? (
+                  <AppIcon
+                    name="check"
+                    size={20}
+                    color={theme.colors.primary}
+                  />
+                ) : null}
+              </View>
+            </Pressable>
           );
         })}
       </View>
@@ -90,43 +91,8 @@ export const SortOptionList: React.FC<SortOptionListProps> = ({
 };
 
 const styles = StyleSheet.create({
-  list: {
-    marginTop: 8,
-    borderWidth: 1,
-    borderRadius: 12,
-    overflow: "hidden",
-  },
-  listItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    minHeight: 52,
-  },
-  radioContainer: {
-    marginRight: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  radioOuter: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  listItemText: {
-    fontSize: 14,
-    flex: 1,
-  },
-  separator: {
-    height: 1,
-    marginLeft: 44,
-  },
+  list: { borderWidth: 1, overflow: "hidden" },
+  item: { minHeight: 56, flexDirection: "row", alignItems: "center" },
+  label: { flex: 1 },
+  check: { width: 20, height: 20 },
 });

@@ -1,5 +1,6 @@
 import type { Worker, WorkerStatus } from "@/models";
 import { executeSql, mapRows } from "./common";
+import { round2 } from "@/utils/formatters";
 
 const tableName = "workers";
 const baseQuery = `SELECT * FROM ${tableName}`;
@@ -54,7 +55,7 @@ export const WorkerRepository = {
         worker.id,
         worker.name.trim(),
         worker.phone.trim(),
-        worker.dailyWage,
+        round2(worker.dailyWage),
         worker.notes ?? null,
         worker.status,
         worker.createdAt,
@@ -74,7 +75,9 @@ export const WorkerRepository = {
       const value =
         key === "name" || key === "phone"
           ? String(rawValue ?? "").trim()
-          : rawValue;
+          : key === "dailyWage" && typeof rawValue === "number"
+            ? round2(rawValue)
+            : rawValue;
       values.push((value as string | number | null | undefined) ?? null);
     }
     if (fields.length === 0) {

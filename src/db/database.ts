@@ -21,8 +21,9 @@ export const executeSql = <T = any>(
   params: (string | number | null)[] = []
 ): Promise<T> =>
   new Promise((resolve, reject) => {
+    let statement: SQLite.SQLiteStatement | undefined;
     try {
-      const statement = db.prepareSync(sql);
+      statement = db.prepareSync(sql);
       const result = statement.executeSync(params as any);
       // getAllSync returns an array of row objects; wrap it in a shape that
       // mimics the old expo-sqlite { rows: { length, item(), _array } } API
@@ -38,5 +39,7 @@ export const executeSql = <T = any>(
     } catch (error) {
       console.error("SQL error", { sql, params, error });
       reject(error);
+    } finally {
+      statement?.finalizeSync();
     }
   });

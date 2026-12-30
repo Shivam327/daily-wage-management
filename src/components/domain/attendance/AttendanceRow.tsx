@@ -1,10 +1,14 @@
-import { AppIcon } from "@/components/ui/AppIcon";
+import { Avatar } from "@/components/ui/Avatar";
+import { ListItem } from "@/components/ui/ListItem";
 import { AppText } from "@/components/ui/AppText";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { useAppTheme } from "@/theme/ThemeProvider";
-import { getAvatarColor } from "@/utils/avatar";
+import { formatMoney } from "@/utils/formatters";
+import type { ToneName } from "@/theme/theme";
 import type { Worker } from "@/models";
 import React from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Switch, View } from "react-native";
 
 interface AttendanceRowProps {
   worker: Worker;
@@ -12,96 +16,124 @@ interface AttendanceRowProps {
   onToggle: () => void;
 }
 
+// Worker row inside the mark-attendance sheet: explicit Present/Absent switch.
 export const AttendanceRow: React.FC<AttendanceRowProps> = ({
   worker,
   isPresent,
   onToggle,
 }) => {
   const { theme } = useAppTheme();
-  const avatarColor: string = getAvatarColor(worker.name);
   return (
-    <TouchableOpacity
-      style={[
-        styles.container,
-        {
-          backgroundColor: isPresent
-            ? theme.colors.success + "0D"
-            : "transparent",
-          borderLeftColor: isPresent
-            ? theme.colors.success
-            : "transparent",
-        },
-      ]}
+    <ListItem
+      title={worker.name}
+      subtitle={`${formatMoney(worker.dailyWage)} / day`}
       onPress={onToggle}
-      activeOpacity={0.7}
-      accessibilityRole="button"
-      accessibilityLabel={`${worker.name}, ${isPresent ? "present, tap to remove" : "tap to mark present"}`}
-    >
-      <View style={styles.leftSection}>
-        <View
-          style={[styles.avatar, { backgroundColor: `${avatarColor}26` }]}
-        >
+      accessibilityLabel={`${worker.name}, ${isPresent ? "present" : "absent"}. Tap to change.`}
+      leading={<Avatar name={worker.name} />}
+      value={
+        <View style={styles.toggle}>
           <AppText
-            variant="body"
+            variant="caption"
             weight="semibold"
-            style={{ color: avatarColor }}
+            style={{
+              color: isPresent ? theme.tones.success.fg : theme.colors.textSecondary,
+              marginRight: theme.spacing.sm,
+            }}
           >
-            {worker.name.charAt(0).toUpperCase()}
+            {isPresent ? "Present" : "Absent"}
           </AppText>
+          <Switch
+            value={isPresent}
+            onValueChange={onToggle}
+            trackColor={{ false: theme.colors.border, true: theme.colors.success }}
+            accessibilityLabel={`${worker.name} present`}
+          />
         </View>
-        <View style={styles.workerInfo}>
-          <AppText variant="body" weight="semibold">
-            {worker.name}
-          </AppText>
-          <AppText variant="caption" tone="secondary">
-            Rs {worker.dailyWage} / day
-          </AppText>
-        </View>
-      </View>
-      <View style={styles.statusIcon}>
-        {isPresent ? (
-          <AppIcon name="check" size={24} color={theme.colors.success} />
-        ) : (
-          <AppIcon name="add" size={24} color={theme.colors.textSecondary} />
-        )}
-      </View>
-    </TouchableOpacity>
+      }
+    />
   );
 };
 
+interface ExpandableRowProps {
+  title: string;
+  subtitle?: string;
+  value?: string;
+  expanded: boolean;
+  loading: boolean;
+  onPress: () => void;
+  children: React.ReactNode; // detail lines, shown when expanded
+}
+
+// One expandable list row (replaces four copy-pasted blocks in the Attendance screen).
+export const ExpandableRow: React.FC<ExpandableRowProps> = ({
+  title,
+  subtitle,
+  value,
+  expanded,
+  loading,
+  onPress,
+  children,
+}) => {
+  const { theme } = useAppTheme();
+  return (
+    <View>
+      <ListItem
+        title={title}
+        subtitle={subtitle}
+        value={value}
+        chevron
+        onPress={onPress}
+        accessibilityLabel={`${title}${subtitle ? `, ${subtitle}` : ""}, ${expanded ? "expanded" : "collapsed"}`}
+      />
+      {expanded ? (
+        <View
+          style={{
+            backgroundColor: theme.colors.surface2,
+            paddingHorizontal: theme.spacing.lg,
+            paddingVertical: theme.spacing.md,
+            rowGap: theme.spacing.md,
+          }}
+        >
+          {loading ? <Skeleton height={20} /> : children}
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+interface DetailLineProps {
+  label: string;
+  sublabel?: string;
+  right?: string;
+  status?: { label: string; tone: ToneName };
+}
+
+export const DetailLine: React.FC<DetailLineProps> = ({
+  label,
+  sublabel,
+  right,
+  status,
+}) => (
+  <View style={styles.detail}>
+    <View style={styles.detailLeft}>
+      <AppText variant="body">{label}</AppText>
+      {sublabel ? (
+        <AppText variant="caption" tone="secondary">
+          {sublabel}
+        </AppText>
+      ) : null}
+    </View>
+    {right ? (
+      <AppText variant="body" weight="semibold">
+        {right}
+      </AppText>
+    ) : null}
+    {status ? <StatusPill label={status.label} tone={status.tone} /> : null}
+  </View>
+);
+
 const styles = StyleSheet.create({
-  container: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    paddingLeft: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderLeftWidth: 3,
-    borderRadius: 8,
-    marginVertical: 2,
-  },
-  leftSection: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-    paddingRight: 8,
-  },
-  avatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  workerInfo: {
-    flex: 1,
-  },
-  statusIcon: {
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  toggle: { flexDirection: "row", alignItems: "center" },
+  detail: { flexDirection: "row", alignItems: "center", columnGap: 8 },
+  detailLeft: { flex: 1 },
 });

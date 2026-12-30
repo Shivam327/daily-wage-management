@@ -1,27 +1,25 @@
 import {
   AppButton,
-  AppCard,
-  AppContentContainer,
-  AppHeader,
-  AppInput,
+  AppIcon,
   AppScreen,
-  AppText,
+  ConfirmModal,
+  EmptyState,
+  FormField,
+  IconButton,
+  ListItem,
+  ScreenHeader,
   showError,
   showSuccess,
+  SkeletonRow,
 } from "@/components";
+import { useAppTheme } from "@/theme";
 import type { SiteType } from "@/models";
 import { SiteRepository, SiteTypeRepository } from "@/repositories";
 import { animateListChange } from "@/utils/layoutAnimation";
 import { useFocusEffect } from "@react-navigation/native";
-import { StackScreenProps } from "@react-navigation/stack";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  RefreshControl,
-  StyleSheet,
-  View,
-} from "react-native";
+import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 
 type MoreStackParamList = {
   MoreHome: undefined;
@@ -35,6 +33,8 @@ type MoreStackParamList = {
 type Props = StackScreenProps<MoreStackParamList, "SiteTypes">;
 
 export const SiteTypesScreen: React.FC<Props> = ({ navigation }) => {
+  const { theme } = useAppTheme();
+  const [pendingDelete, setPendingDelete] = useState<SiteType | null>(null);
   const [siteTypes, setSiteTypes] = useState<SiteType[]>([]);
   const [newTypeName, setNewTypeName] = useState("");
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -130,101 +130,125 @@ export const SiteTypesScreen: React.FC<Props> = ({ navigation }) => {
     }
   };
 
+  const pad = { paddingHorizontal: theme.spacing.lg };
+
   return (
     <AppScreen>
-      <AppContentContainer>
-        <AppHeader
-          title="Site types"
-          leftIconName="back"
-          onLeftPress={() => navigation.goBack()}
+      <ScreenHeader title="Site types" onBack={() => navigation.goBack()} />
+      <View
+        style={[
+          pad,
+          styles.createRow,
+          { columnGap: theme.spacing.sm, marginBottom: theme.spacing.md },
+        ]}
+      >
+        <FormField
+          label="New site type"
+          style={styles.input}
+          inputProps={{
+            placeholder: "e.g. Residential",
+            value: newTypeName,
+            onChangeText: setNewTypeName,
+            returnKeyType: "done",
+            onSubmitEditing: handleAddType,
+          }}
         />
-        <View style={styles.createRow}>
-          <AppInput
-            placeholder="New site type"
-            value={newTypeName}
-            onChangeText={setNewTypeName}
-            style={styles.input}
-          />
-          <AppButton title="Add" size="sm" onPress={handleAddType} />
+        <AppButton title="Add" onPress={handleAddType} style={styles.addButton} />
+      </View>
+      {isLoading ? (
+        <View style={pad}>
+          {[0, 1, 2].map((key) => (
+            <SkeletonRow key={key} />
+          ))}
         </View>
-        {isLoading ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" />
-          </View>
-        ) : (
-          <FlatList
-            data={siteTypes}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.listContent}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefreshing}
-                onRefresh={() => {
-                  handleRefresh().catch((error) => {
-                    console.error(error);
-                    showError("Could not refresh site types.");
-                  });
-                }}
+      ) : (
+        <FlatList
+          style={siteTypes.length ? [styles.card, { borderRadius: theme.radius.lg, borderColor: theme.colors.border, marginHorizontal: theme.spacing.lg }] : undefined}
+          data={siteTypes}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={[
+            siteTypes.length === 0 ? [pad, styles.emptyContent] : undefined,
+          ]}
+          ItemSeparatorComponent={() => (
+            <View
+              style={{
+                height: StyleSheet.hairlineWidth,
+                backgroundColor: theme.colors.border,
+              }}
+            />
+          )}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={() => {
+                handleRefresh().catch((error) => {
+                  console.error(error);
+                  showError("Could not refresh site types.");
+                });
+              }}
+              tintColor={theme.colors.primary}
+            />
+          }
+          ListEmptyComponent={
+            <EmptyState
+              iconName="list"
+              title="No site types yet"
+              message="Site types group your sites, for example Residential or Commercial. Add one above."
+            />
+          }
+          renderItem={({ item }) => (
+            <View style={[styles.itemRow, { backgroundColor: theme.colors.surface1 }]}>
+              <ListItem
+                style={styles.itemMain}
+                title={item.name}
+                subtitle={
+                  item.isDefault
+                    ? "Built in, cannot be deleted"
+                    : "Added by you"
+                }
               />
-            }
-            renderItem={({ item }) => (
-              <AppCard style={styles.card}>
-                <View style={styles.row}>
-                  <View style={styles.main}>
-                    <AppText variant="body" weight="semibold">
-                      {item.name}
-                    </AppText>
-                    <AppText variant="caption" tone="secondary">
-                      {item.isDefault ? "Default type" : "Custom type"}
-                    </AppText>
-                  </View>
-                  {!item.isDefault && (
-                    <AppButton
-                      title="Delete"
-                      variant="danger"
-                      size="sm"
-                      onPress={() => handleDeleteType(item)}
+              {!item.isDefault && (
+                <IconButton
+                  icon={
+                    <AppIcon
+                      name="delete"
+                      size={22}
+                      color={theme.colors.error}
                     />
-                  )}
-                </View>
-              </AppCard>
-            )}
-          />
-        )}
-      </AppContentContainer>
+                  }
+                  accessibilityLabel={`Delete ${item.name}`}
+                  onPress={() => setPendingDelete(item)}
+                />
+              )}
+            </View>
+          )}
+        />
+      )}
+      <ConfirmModal
+        visible={!!pendingDelete}
+        title="Delete site type?"
+        message={`"${pendingDelete?.name ?? ""}" will be removed. Sites already using it block the delete.`}
+        confirmLabel="Delete"
+        variant="destructive"
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          const target = pendingDelete;
+          setPendingDelete(null);
+          if (target) {
+            handleDeleteType(target).catch(console.error);
+          }
+        }}
+      />
     </AppScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  createRow: {
-    marginTop: 12,
-    marginBottom: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  input: {
-    flex: 1,
-  },
-  card: {
-    marginBottom: 10,
-  },
-  listContent: {
-    paddingBottom: 20,
-  },
-  row: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  main: {
-    flex: 1,
-    marginRight: 10,
-  },
-  loadingWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  createRow: { flexDirection: "row", alignItems: "flex-end" },
+  input: { flex: 1 },
+  addButton: { alignSelf: "flex-end" },
+  emptyContent: { flexGrow: 1, justifyContent: "center" },
+  card: { flexGrow: 0, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
+  itemRow: { flexDirection: "row", alignItems: "center" },
+  itemMain: { flex: 1 },
 });

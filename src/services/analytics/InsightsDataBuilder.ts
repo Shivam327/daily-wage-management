@@ -6,6 +6,7 @@ import type {
   Worker,
   WorkerPayment,
 } from "@/models";
+import { addMonthsToMonthString, getCurrentMonth } from "@/utils/date";
 import type { MonthlyValue, NamedValue } from "@/components";
 
 const MONTH_LABELS = [
@@ -24,13 +25,13 @@ const MONTH_LABELS = [
 ];
 
 const monthKeyToLabel = (monthKey: string): string => {
-  const parts = monthKey.split("-");
-  if (parts.length !== 2) return monthKey;
-  const month = Number(parts[1]);
-  if (!Number.isFinite(month) || month < 1 || month > 12) return monthKey;
-  return MONTH_LABELS[month - 1];
+  const [year, month] = monthKey.split("-");
+  const index = Number(month) - 1;
+  if (!(index >= 0 && index < 12)) return monthKey;
+  return `${MONTH_LABELS[index]} ${year.slice(2)}`;
 };
 
+// Last N calendar months ending at the current month; months without data are 0.
 const buildMonthlySeries = (
   monthTotals: ReadonlyMap<string, number>,
   rangeMonths: number,
@@ -38,15 +39,15 @@ const buildMonthlySeries = (
   if (rangeMonths <= 0) {
     return [];
   }
-  const allMonths = Array.from(monthTotals.keys()).sort();
-  const windowMonths = allMonths.slice(
-    Math.max(0, allMonths.length - rangeMonths),
-  );
-  return windowMonths.map((monthKey) => ({
-    monthKey,
-    label: monthKeyToLabel(monthKey),
-    value: monthTotals.get(monthKey) ?? 0,
-  }));
+  const current = getCurrentMonth();
+  return Array.from({ length: rangeMonths }, (_, i) => {
+    const monthKey = addMonthsToMonthString(current, i - (rangeMonths - 1));
+    return {
+      monthKey,
+      label: monthKeyToLabel(monthKey),
+      value: monthTotals.get(monthKey) ?? 0,
+    };
+  });
 };
 
 export const buildMonthlyIncomeSeries = (
@@ -107,28 +108,6 @@ export const buildTopSitesByIncome = (
     .slice(0, limit);
 };
 
-export const buildTopSitesByExpense = (
-  expenses: SiteExpense[],
-  sites: Site[],
-  limit: number,
-): NamedValue[] => {
-  const siteNameById = new Map<string, string>(
-    sites.map((site) => [site.id, site.name]),
-  );
-  const totals = new Map<string, number>();
-  for (const expense of expenses) {
-    const previousValue = totals.get(expense.siteId) ?? 0;
-    totals.set(expense.siteId, previousValue + expense.amount);
-  }
-  return Array.from(totals.entries())
-    .map(([siteId, value]) => ({
-      label: siteNameById.get(siteId) ?? "Unknown site",
-      value,
-    }))
-    .sort((firstItem, secondItem) => secondItem.value - firstItem.value)
-    .slice(0, limit);
-};
-
 export const buildTopWorkersByAttendance = (
   attendanceRows: Attendance[],
   workers: Worker[],
@@ -144,6 +123,7 @@ export const buildTopWorkersByAttendance = (
     totals.set(row.workerId, previousValue + increment);
   }
   return Array.from(totals.entries())
+    .filter(([, value]) => value > 0)
     .map(([workerId, value]) => ({
       label: workerNameById.get(workerId) ?? "Unknown worker",
       value,

@@ -1,14 +1,13 @@
 import {
   AppButton,
   AppContentContainer,
-  AppHeader,
-  AppInput,
+  AppIcon,
   AppScreen,
   AppText,
+  FormField,
   showError,
   showSuccess,
 } from "@/components";
-import { type ThemePreference } from "@/models";
 import { SettingsRepository } from "@/repositories";
 import { OwnerProfileService } from "@/services";
 import { useAppTheme } from "@/theme";
@@ -20,11 +19,9 @@ type Props = {
 };
 
 export const OnboardingScreen: React.FC<Props> = ({ onDone }) => {
-  const { setThemeName, theme } = useAppTheme();
+  const { theme } = useAppTheme();
 
   const [ownerName, setOwnerName] = useState("");
-  const [themePreference, setThemePreference] =
-    useState<ThemePreference>("system");
   const [saving, setSaving] = useState(false);
   const [errorOwnerName, setErrorOwnerName] = useState<string | null>(null);
 
@@ -42,14 +39,11 @@ export const OnboardingScreen: React.FC<Props> = ({ onDone }) => {
 
       await SettingsRepository.saveSettings({
         ownerName: trimmed,
-        themePreference,
+        themePreference: "system", // theme is chosen later in Settings
       });
 
       // Keep legacy owner profile in sync for existing screens
       await OwnerProfileService.setOwnerName(trimmed);
-
-      // Apply theme preference immediately
-      setThemeName(themePreference);
 
       showSuccess(`Welcome, ${trimmed}`);
       onDone();
@@ -62,71 +56,44 @@ export const OnboardingScreen: React.FC<Props> = ({ onDone }) => {
   };
 
   return (
-    <AppScreen scroll>
+    <AppScreen>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardAvoiding}
+        style={styles.flex}
       >
         <AppContentContainer>
-          <AppHeader title="Welcome" />
-          <View style={styles.spacer} />
-          <AppText variant="title" style={styles.title}>
-            Let us set up your app
-          </AppText>
-          <AppText variant="body" style={styles.body}>
-            Please tell us a few things so we can personalize the app.
-          </AppText>
-
-          <AppText variant="body" style={styles.label}>
-            Your name
-          </AppText>
-          <AppInput
-            placeholder="Enter your name"
-            value={ownerName}
-            onChangeText={(text) => {
-              setOwnerName(text);
-              if (errorOwnerName) setErrorOwnerName(null);
-            }}
-            style={styles.input}
-          />
-          {!!errorOwnerName && (
-            <AppText
-              variant="caption"
-              style={[styles.errorText, { color: theme.colors.error }]}
-            >
-              {errorOwnerName}
+          <View style={[styles.top, { paddingTop: theme.spacing.xxxl, rowGap: theme.spacing.md }]}>
+            <View style={[styles.badge, { backgroundColor: theme.tones.primary.bg }]}>
+              <AppIcon name="sites" size={40} color={theme.tones.primary.fg} />
+            </View>
+            <AppText variant="display" weight="semibold" style={styles.center}>
+              Welcome to Contractor Flow
             </AppText>
-          )}
-
-          <AppText variant="body" style={styles.label}>
-            Theme
-          </AppText>
-          <View style={styles.segmentRow}>
-            <AppButton
-              title="System"
-              variant={themePreference === "system" ? "primary" : "secondary"}
-              onPress={() => setThemePreference("system")}
-              style={styles.segmentButton}
-            />
-            <AppButton
-              title="Light"
-              variant={themePreference === "light" ? "primary" : "secondary"}
-              onPress={() => setThemePreference("light")}
-              style={styles.segmentButton}
-            />
-            <AppButton
-              title="Dark"
-              variant={themePreference === "dark" ? "primary" : "secondary"}
-              onPress={() => setThemePreference("dark")}
-              style={styles.segmentButton}
+            <AppText variant="body" tone="secondary" style={styles.center}>
+              Keep track of your sites, workers and payments in one place. First, tell us your name.
+            </AppText>
+          </View>
+          <View style={{ marginTop: theme.spacing.xl }}>
+            <FormField
+              label="Your name"
+              errorText={errorOwnerName ?? undefined}
+              inputProps={{
+                placeholder: "Enter your name",
+                value: ownerName,
+                onChangeText: (text) => {
+                  setOwnerName(text);
+                  if (errorOwnerName) setErrorOwnerName(null);
+                },
+              }}
             />
           </View>
-
+          <View style={styles.flex} />
           <AppButton
             title="Get started"
+            size="lg"
+            fullWidth
             onPress={onContinue}
-            disabled={saving}
-            style={styles.primaryButton}
+            loading={saving}
           />
         </AppContentContainer>
       </KeyboardAvoidingView>
@@ -135,23 +102,14 @@ export const OnboardingScreen: React.FC<Props> = ({ onDone }) => {
 };
 
 const styles = StyleSheet.create({
-  keyboardAvoiding: { flex: 1 },
-  spacer: { height: 40 },
-  title: { marginBottom: 8 },
-  body: { marginBottom: 16 },
-  label: { marginTop: 16, marginBottom: 8 },
-  input: { marginBottom: 4 },
-  errorText: {},
-  segmentRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  segmentButton: {
-    flexGrow: 1,
-    minWidth: 80,
-  },
-  primaryButton: {
-    marginTop: 24,
+  flex: { flex: 1 },
+  top: { alignItems: "center" },
+  center: { textAlign: "center" },
+  badge: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

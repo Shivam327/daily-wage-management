@@ -1,16 +1,13 @@
 import {
-  AppCard,
-  AppContentContainer,
-  AppHeader,
-  AppInsetDivider,
   AppScreen,
-  AppSectionCard,
-  AppTabs,
   AppText,
-  BreakdownInsights,
-  MonthlyTrendInsights,
+  SelectField,
+  EmptyState,
+  ScreenHeader,
+  SegmentedControl,
   showError,
-  TopListInsights,
+  Skeleton,
+  SummaryCard,
 } from "@/components";
 import type {
   Attendance,
@@ -40,15 +37,21 @@ import {
 } from "@/services";
 import { useAppTheme } from "@/theme";
 import { useFocusEffect } from "@react-navigation/native";
-import { StackScreenProps } from "@react-navigation/stack";
-import React, { useEffect, useMemo, useState } from "react";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
+import { formatMoney } from "@/utils/formatters";
+import React, { useMemo, useState } from "react";
+import { RefreshControl, View } from "react-native";
 import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  View,
-} from "react-native";
+  InsightSection,
+  MonthlyBlock,
+  RankedBlock,
+  type ValueFormat,
+} from "./InsightBlocks";
+
+const formatDays: ValueFormat = (value) =>
+  `${value} ${value === 1 ? "day" : "days"}`;
+const LAST_MONTHS = "Last 6 months";
+const ALL_TIME = "All time, not limited to 6 months";
 
 type MoreStackParamList = {
   MoreHome: undefined;
@@ -123,12 +126,6 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
     } finally {
       setIsRefreshing(false);
     }
-  }, [loadData]);
-  useEffect(() => {
-    loadData().catch((error) => {
-      console.error(error);
-      showError("Could not load insights.");
-    });
   }, [loadData]);
   useFocusEffect(
     React.useCallback(() => {
@@ -260,22 +257,26 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
     [workerPayments],
   );
 
-  if (isLoading) {
-    return (
-      <AppScreen>
-        <AppContentContainer>
-          <AppHeader
-            title="Insights"
-            leftIconName="back"
-            onLeftPress={() => navigation.goBack()}
-          />
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={theme.colors.primary} />
-          </View>
-        </AppContentContainer>
-      </AppScreen>
-    );
-  }
+  const sumOf = (series: { value: number }[]): number =>
+    series.reduce((sum, month) => sum + month.value, 0);
+  const incomeLast6 = sumOf(overviewIncomeSeries);
+  const expenseLast6 = sumOf(overviewExpenseSeries);
+  const hasAnyData =
+    allIncomes.length +
+      allExpenses.length +
+      allWorkerPayments.length +
+      allAttendanceRows.length >
+    0;
+  const pad = { paddingHorizontal: theme.spacing.lg };
+  const siteOptions = allSites.map((site) => ({
+    key: site.id,
+    label: site.name,
+  }));
+  const workerOptions = allWorkers.map((worker) => ({
+    key: worker.id,
+    label: worker.name,
+  }));
+
   return (
     <AppScreen
       scroll
@@ -292,190 +293,187 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
         />
       }
     >
-      <AppContentContainer>
-        <AppHeader
-          title="Insights"
-          leftIconName="back"
-          onLeftPress={() => navigation.goBack()}
-        />
-        <AppTabs
-          value={insightsTab}
-          tabs={[
-            { key: "overview", label: "Overview" },
-            { key: "bySite", label: "By site" },
-            { key: "byWorker", label: "By worker" },
-          ]}
-          onChange={(key) => setInsightsTab(key as InsightsTab)}
-        />
-        {insightsTab === "overview" && (
-          <>
-            <AppSectionCard title="Monthly income (last 6 months)">
-              <MonthlyTrendInsights data={overviewIncomeSeries} />
-            </AppSectionCard>
-            <AppSectionCard title="Monthly expenses (last 6 months)">
-              <MonthlyTrendInsights data={overviewExpenseSeries} />
-            </AppSectionCard>
-            <AppSectionCard title="Top sites by income">
-              <TopListInsights data={overviewTopSitesByIncome} />
-            </AppSectionCard>
-            <AppSectionCard title="Top workers by attendance days">
-              <TopListInsights data={overviewTopWorkersByAttendance} />
-            </AppSectionCard>
-          </>
-        )}
-        {insightsTab === "bySite" && (
-          <>
-            <AppSectionCard title="Select site">
-              {allSites.length === 0 ? (
-                <AppText variant="caption" style={styles.emptyText}>
-                  No sites yet.
-                </AppText>
-              ) : (
-                <View>
-                  {allSites.map((site) => {
-                    const isSelected = selectedSiteId === site.id;
-                    return (
-                      <View key={site.id}>
-                        <AppInsetDivider inset={theme.spacing.md} />
-                        <Pressable onPress={() => setSelectedSiteId(site.id)}>
-                          <AppCard
-                            style={[
-                              styles.rowCard,
-                              isSelected && {
-                                borderColor: theme.colors.primary,
-                              },
-                            ]}
-                          >
-                            <AppText variant="body">{site.name}</AppText>
-                            <AppText variant="caption" tone="muted">
-                              {site.clientName}
-                            </AppText>
-                          </AppCard>
-                        </Pressable>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-            </AppSectionCard>
-            {selectedSiteId ? (
+      <ScreenHeader title="Insights" onBack={() => navigation.goBack()} />
+      {isLoading ? (
+        <View style={[pad, { rowGap: theme.spacing.md }]}>
+          <Skeleton height={44} />
+          <Skeleton height={140} />
+          <Skeleton height={200} />
+        </View>
+      ) : (
+        <View style={[pad, { paddingBottom: theme.spacing.xxxl }]}>
+          <SegmentedControl
+            options={[
+              { value: "overview", label: "Overview" },
+              { value: "bySite", label: "By site" },
+              { value: "byWorker", label: "By worker" },
+            ]}
+            value={insightsTab}
+            onChange={(key) => setInsightsTab(key as InsightsTab)}
+          />
+          {insightsTab === "overview" &&
+            (!hasAnyData ? (
+              <EmptyState
+                iconName="insights"
+                title="Nothing to show yet"
+                message="Mark attendance, add site income or expenses, or pay a worker. Your charts and totals will appear here."
+              />
+            ) : (
               <>
-                <AppSectionCard
+                <SummaryCard
+                  variant="hero"
+                  style={{ marginTop: theme.spacing.lg }}
+                  label="Income minus expenses, last 6 months"
+                  value={formatMoney(incomeLast6 - expenseLast6)}
+                  tone={incomeLast6 - expenseLast6 < 0 ? "error" : "success"}
+                  stats={[
+                    { label: "Income", value: formatMoney(incomeLast6) },
+                    { label: "Expenses", value: formatMoney(expenseLast6) },
+                  ]}
+                />
+                <InsightSection title="Monthly income" period={LAST_MONTHS}>
+                  <MonthlyBlock
+                    data={overviewIncomeSeries}
+                    format={formatMoney}
+                    emptyText="No income recorded in the last 6 months."
+                  />
+                </InsightSection>
+                <InsightSection title="Monthly expenses" period={LAST_MONTHS}>
+                  <MonthlyBlock
+                    data={overviewExpenseSeries}
+                    format={formatMoney}
+                    emptyText="No expenses recorded in the last 6 months."
+                  />
+                </InsightSection>
+                <InsightSection title="Top sites by income" period={ALL_TIME}>
+                  <RankedBlock
+                    data={overviewTopSitesByIncome}
+                    format={formatMoney}
+                    emptyText="No site income recorded yet."
+                  />
+                </InsightSection>
+                <InsightSection
+                  title="Top workers by days present"
+                  period={ALL_TIME}
+                >
+                  <RankedBlock
+                    data={overviewTopWorkersByAttendance}
+                    format={formatDays}
+                    emptyText="No attendance marked yet."
+                  />
+                </InsightSection>
+              </>
+            ))}
+          {insightsTab === "bySite" &&
+            (allSites.length === 0 ? (
+              <EmptyState
+                iconName="sites"
+                title="No sites yet"
+                message="Add a site to see its income, expenses and worker payments."
+              />
+            ) : (
+              <>
+                <View style={{ marginTop: theme.spacing.lg }}>
+                  <SelectField
+                    label="Site"
+                    options={siteOptions}
+                    value={selectedSiteId}
+                    onChange={setSelectedSiteId}
+                  />
+                </View>
+                <InsightSection
                   title={`Monthly income for ${selectedSiteName}`}
+                  period={LAST_MONTHS}
                 >
-                  <MonthlyTrendInsights data={siteIncomeSeries} />
-                </AppSectionCard>
-                <AppSectionCard
+                  <MonthlyBlock
+                    data={siteIncomeSeries}
+                    format={formatMoney}
+                    emptyText="No income for this site in the last 6 months."
+                  />
+                </InsightSection>
+                <InsightSection
                   title={`Income vs expense for ${selectedSiteName}`}
+                  period={ALL_TIME}
                 >
-                  <BreakdownInsights data={siteIncomeVsExpenseBreakdown} />
-                </AppSectionCard>
-                <AppSectionCard
+                  <RankedBlock
+                    data={siteIncomeVsExpenseBreakdown}
+                    format={formatMoney}
+                    emptyText="No income or expenses for this site yet."
+                    showShare={false}
+                  />
+                </InsightSection>
+                <InsightSection
                   title={`Worker payments for ${selectedSiteName}`}
+                  period={ALL_TIME}
                 >
-                  <TopListInsights data={siteWorkerPaymentBreakdown} />
-                </AppSectionCard>
+                  <RankedBlock
+                    data={siteWorkerPaymentBreakdown}
+                    format={formatMoney}
+                    emptyText="No worker payments for this site yet."
+                    maxItems={10}
+                  />
+                </InsightSection>
               </>
+            ))}
+          {insightsTab === "byWorker" &&
+            (allWorkers.length === 0 ? (
+              <EmptyState
+                iconName="workers"
+                title="No workers yet"
+                message="Add a worker to see their attendance and payments."
+              />
             ) : (
-              <AppSectionCard title="Insights">
-                <AppText variant="caption" style={styles.emptyText}>
-                  Select a site to see insights.
-                </AppText>
-              </AppSectionCard>
-            )}
-          </>
-        )}
-        {insightsTab === "byWorker" && (
-          <>
-            <AppSectionCard title="Select worker">
-              {allWorkers.length === 0 ? (
-                <AppText variant="caption" style={styles.emptyText}>
-                  No workers yet.
-                </AppText>
-              ) : (
-                <View>
-                  {allWorkers.map((worker) => {
-                    const isSelected = selectedWorkerId === worker.id;
-                    return (
-                      <View key={worker.id}>
-                        <AppInsetDivider inset={theme.spacing.md} />
-                        <Pressable
-                          onPress={() => setSelectedWorkerId(worker.id)}
-                        >
-                          <AppCard
-                            style={[
-                              styles.rowCard,
-                              isSelected && {
-                                borderColor: theme.colors.primary,
-                              },
-                            ]}
-                          >
-                            <AppText variant="body">{worker.name}</AppText>
-                            <AppText variant="caption" tone="muted">
-                              Daily wage: Rs{" "}
-                              {worker.dailyWage.toLocaleString("en-IN")}
-                            </AppText>
-                          </AppCard>
-                        </Pressable>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-            </AppSectionCard>
-            {selectedWorkerId ? (
               <>
-                <AppSectionCard
-                  title={`Attendance summary for ${selectedWorkerName}`}
+                <View style={{ marginTop: theme.spacing.lg }}>
+                  <SelectField
+                    label="Worker"
+                    options={workerOptions}
+                    value={selectedWorkerId}
+                    onChange={setSelectedWorkerId}
+                  />
+                </View>
+                <SummaryCard
+                  style={{ marginTop: theme.spacing.lg }}
+                  label={`Total paid to ${selectedWorkerName}, all time`}
+                  value={formatMoney(workerPaymentsTotal)}
+                  stats={[
+                    {
+                      label: "Days present, all time",
+                      value: formatDays(workerAttendanceTotal),
+                    },
+                  ]}
+                />
+                <InsightSection
+                  title="Days present each month"
+                  period={LAST_MONTHS}
                 >
-                  <MonthlyTrendInsights data={workerAttendanceSeries} />
-                  <AppText
-                    variant="caption"
-                    tone="muted"
-                    style={styles.metaText}
-                  >
-                    Total attendance days: {workerAttendanceTotal}
-                  </AppText>
-                </AppSectionCard>
-                <AppSectionCard
-                  title={`Payment history for ${selectedWorkerName}`}
+                  <MonthlyBlock
+                    data={workerAttendanceSeries}
+                    format={formatDays}
+                    emptyText="No days present in the last 6 months."
+                  />
+                </InsightSection>
+                <InsightSection
+                  title="Payments each month"
+                  period={LAST_MONTHS}
                 >
-                  <MonthlyTrendInsights data={workerPaymentSeries} />
-                  <AppText
-                    variant="caption"
-                    tone="muted"
-                    style={styles.metaText}
-                  >
-                    Total paid: Rs {workerPaymentsTotal.toLocaleString("en-IN")}
-                  </AppText>
-                </AppSectionCard>
-                <AppSectionCard
-                  title={`Site breakdown for ${selectedWorkerName}`}
-                >
-                  <BreakdownInsights data={workerSitePaymentBreakdown} />
-                </AppSectionCard>
+                  <MonthlyBlock
+                    data={workerPaymentSeries}
+                    format={formatMoney}
+                    emptyText="No payments in the last 6 months."
+                  />
+                </InsightSection>
+                <InsightSection title="Payments by site" period={ALL_TIME}>
+                  <RankedBlock
+                    data={workerSitePaymentBreakdown}
+                    format={formatMoney}
+                    emptyText="No payments yet."
+                  />
+                </InsightSection>
               </>
-            ) : (
-              <AppSectionCard title="Insights">
-                <AppText variant="caption" style={styles.emptyText}>
-                  Select a worker to see insights.
-                </AppText>
-              </AppSectionCard>
-            )}
-          </>
-        )}
-      </AppContentContainer>
+            ))}
+        </View>
+      )}
     </AppScreen>
   );
 };
-
-const styles = StyleSheet.create({
-  rowCard: { marginBottom: 8 },
-  emptyText: { marginTop: 12 },
-  metaText: { marginTop: 8 },
-  loadingWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

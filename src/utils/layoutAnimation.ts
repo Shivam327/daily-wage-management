@@ -2,12 +2,7 @@
  * LayoutAnimation utilities for smooth list transitions
  * Provides simple animations when items are added, removed, or reordered
  */
-import { LayoutAnimation, Platform, UIManager } from "react-native";
-
-// Enable layout animations on Android
-if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+import { LayoutAnimation } from "react-native";
 
 /**
  * Triggers a smooth layout animation for list changes

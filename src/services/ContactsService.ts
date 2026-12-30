@@ -1,4 +1,4 @@
-import * as Contacts from "expo-contacts";
+import { Contact, ContactField, requestPermissionsAsync } from "expo-contacts";
 
 export interface SimpleContact {
   id: string;
@@ -23,47 +23,29 @@ export function normalizePhoneForMatching(phone: string): string {
  * @throws Error with message "PERMISSION_DENIED" if permission is denied
  */
 export async function getPhoneContacts(): Promise<SimpleContact[]> {
-  // Request permission
-  const { status } = await Contacts.requestPermissionsAsync();
+  const { status } = await requestPermissionsAsync();
 
   if (status !== "granted") {
     throw new Error("PERMISSION_DENIED");
   }
 
-  // Fetch contacts with name and phone numbers
-  const { data } = await Contacts.getContactsAsync({
-    fields: [Contacts.Fields.Name, Contacts.Fields.PhoneNumbers],
-  });
+  // One bulk call for just the fields we need (SDK 58 API; no per-contact round trips).
+  const rows = await Contact.getAllDetails([
+    ContactField.FULL_NAME,
+    ContactField.PHONES,
+  ]);
 
-  // Map to SimpleContact and filter out contacts without phones
+  // Map to SimpleContact; skip contacts without a name or a phone number.
   const contacts: SimpleContact[] = [];
 
-  for (const contact of data) {
-    // Extract name
-    let name = "";
-    if (contact.name) {
-      name = contact.name.trim();
-    } else if (contact.firstName || contact.lastName) {
-      name = `${contact.firstName || ""} ${contact.lastName || ""}`.trim();
-    }
-
-    // Skip if no name
+  for (const row of rows) {
+    const name = (row.fullName ?? "").trim();
     if (!name) continue;
 
-    // Extract first phone number
-    if (contact.phoneNumbers && contact.phoneNumbers.length > 0) {
-      const phone = contact.phoneNumbers[0].number || "";
-      const normalizedPhone = phone.trim();
+    const phone = (row.phones?.[0]?.number ?? "").trim();
+    if (!phone) continue;
 
-      // Skip if no phone
-      if (!normalizedPhone) continue;
-
-      contacts.push({
-        id: contact.id || "",
-        name,
-        phone: normalizedPhone,
-      });
-    }
+    contacts.push({ id: row.id, name, phone });
   }
 
   return contacts;

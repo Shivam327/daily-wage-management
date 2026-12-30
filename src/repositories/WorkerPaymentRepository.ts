@@ -1,7 +1,20 @@
 import type { WorkerPayment } from "@/models";
 import { executeSql, mapRows } from "./common";
+import { round2 } from "@/utils/formatters";
 const tableName = "worker_payments";
 const baseQuery = `SELECT * FROM ${tableName}`;
+const WORKER_PAYMENT_UPDATE_FIELDS = new Set<keyof WorkerPayment>([
+  "workerId",
+  "siteId",
+  "amount",
+  "date",
+  "month",
+  "paymentMode",
+  "paymentType",
+  "description",
+  "updatedAt",
+]);
+
 export type WorkerPaymentWithSite = WorkerPayment & {
   siteName?: string | null;
 };
@@ -87,7 +100,7 @@ export const WorkerPaymentRepository = {
         entry.id,
         entry.workerId,
         entry.siteId ?? null,
-        entry.amount,
+        round2(entry.amount),
         entry.date,
         entry.month,
         entry.paymentMode ?? null,
@@ -103,8 +116,12 @@ export const WorkerPaymentRepository = {
     const fields: string[] = [];
     const values: (string | number | null)[] = [];
     for (const [key, value] of Object.entries(updates)) {
+      if (!WORKER_PAYMENT_UPDATE_FIELDS.has(key as keyof WorkerPayment)) {
+        continue;
+      }
       fields.push(`${key} = ?`);
-      values.push((value as string | number | null | undefined) ?? null);
+      const v = key === "amount" && typeof value === "number" ? round2(value) : value;
+      values.push((v as string | number | null | undefined) ?? null);
     }
     if (fields.length === 0) {
       return;

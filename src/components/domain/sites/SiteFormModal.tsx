@@ -1,12 +1,13 @@
-import { AppModal } from "@/components/overlay/AppModal";
-import { AppButton } from "@/components/ui/AppButton";
-import { AppInput } from "@/components/ui/AppInput";
-import { AppText } from "@/components/ui/AppText";
+import { FormSheet } from "@/components/overlay/FormSheet";
+import { SelectField } from "@/components/ui/SelectField";
+import { FormField } from "@/components/ui/FormField";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { useAppTheme } from "@/theme/ThemeProvider";
 import type { Site, SiteType } from "@/models";
 import type { SiteStatus } from "@/models/types";
 import { validateRequiredField } from "@/utils/validation";
 import React, { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 interface SiteFormModalProps {
   visible: boolean;
@@ -32,6 +33,7 @@ export const SiteFormModal: React.FC<SiteFormModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { theme } = useAppTheme();
   const [name, setName] = useState("");
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("");
@@ -44,7 +46,8 @@ export const SiteFormModal: React.FC<SiteFormModalProps> = ({
   const [nameHasError, setNameHasError] = useState<boolean>(false);
   const [clientNameHasError, setClientNameHasError] = useState<boolean>(false);
   const [siteTypeHasError, setSiteTypeHasError] = useState<boolean>(false);
-  const [contractAmountHasError, setContractAmountHasError] = useState<boolean>(false);
+  const [contractAmountHasError, setContractAmountHasError] =
+    useState<boolean>(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -92,7 +95,10 @@ export const SiteFormModal: React.FC<SiteFormModalProps> = ({
       return;
     }
     const parsedAmount = contractAmount.trim() ? Number(contractAmount) : null;
-    if (parsedAmount !== null && (!Number.isFinite(parsedAmount) || parsedAmount < 0)) {
+    if (
+      parsedAmount !== null &&
+      (!Number.isFinite(parsedAmount) || parsedAmount < 0)
+    ) {
       setNameHasError(false);
       setClientNameHasError(false);
       setSiteTypeHasError(false);
@@ -127,163 +133,126 @@ export const SiteFormModal: React.FC<SiteFormModalProps> = ({
     }
   };
 
+  const fieldError = (hasError: boolean): string | undefined =>
+    hasError ? (error ?? undefined) : undefined;
+
   return (
-    <AppModal visible={visible} onRequestClose={onClose}>
-      <ScrollView keyboardShouldPersistTaps="handled">
-        <AppText variant="subtitle" style={styles.title}>
-          {site ? "Edit site" : "Add site"}
-        </AppText>
-        <AppInput
-          placeholder="Site name"
-          value={name}
-          onChangeText={(value) => {
-            setName(value);
-            if (nameHasError) {
-              setNameHasError(false);
+    <FormSheet
+      visible={visible}
+      title={site ? "Edit site" : "Add site"}
+      onClose={onClose}
+      onSave={handleSave}
+      saving={isSaving}
+      errorText={
+        error &&
+        !nameHasError &&
+        !clientNameHasError &&
+        !siteTypeHasError &&
+        !contractAmountHasError
+          ? error
+          : undefined
+      }
+    >
+      <View style={{ rowGap: theme.spacing.lg }}>
+        <FormField
+          label="Site name"
+          errorText={fieldError(nameHasError)}
+          inputProps={{
+            value: name,
+            onChangeText: (value) => {
+              setName(value);
+              if (nameHasError) {
+                setNameHasError(false);
+              }
+            },
+            autoCapitalize: "words",
+          }}
+        />
+        <FormField
+          label="Client name"
+          errorText={fieldError(clientNameHasError)}
+          inputProps={{
+            value: clientName,
+            onChangeText: (value) => {
+              setClientName(value);
+              if (clientNameHasError) {
+                setClientNameHasError(false);
+              }
+            },
+            autoCapitalize: "words",
+          }}
+        />
+        <FormField
+          label="Client phone (optional)"
+          inputProps={{
+            value: clientPhone,
+            onChangeText: setClientPhone,
+            keyboardType: "phone-pad",
+          }}
+        />
+        <FormField
+          label="Address (optional)"
+          inputProps={{ value: address, onChangeText: setAddress }}
+        />
+        <SelectField
+          label="Site type"
+          value={siteTypeId || null}
+          options={siteTypes.map((type) => ({
+            key: type.id,
+            label: type.name,
+          }))}
+          errorText={fieldError(siteTypeHasError)}
+          onChange={(key) => {
+            setSiteTypeId(key ?? "");
+            if (siteTypeHasError) {
+              setSiteTypeHasError(false);
             }
           }}
-          error={nameHasError}
         />
-        <AppInput
-          placeholder="Client name"
-          value={clientName}
-          onChangeText={(value) => {
-            setClientName(value);
-            if (clientNameHasError) {
-              setClientNameHasError(false);
-            }
+        <FormField label="Status">
+          <SegmentedControl
+            value={status}
+            onChange={(value) => setStatus(value as SiteStatus)}
+            options={[
+              { value: "active", label: "Active" },
+              { value: "completed", label: "Completed" },
+              { value: "on_hold", label: "On hold" },
+            ]}
+          />
+        </FormField>
+        <FormField
+          label="Contract amount (optional)"
+          prefix="₹"
+          errorText={fieldError(contractAmountHasError)}
+          inputProps={{
+            value: contractAmount,
+            onChangeText: (value) => {
+              setContractAmount(value);
+              if (contractAmountHasError) {
+                setContractAmountHasError(false);
+              }
+            },
+            keyboardType: "decimal-pad",
+            placeholder: "0",
           }}
-          style={styles.input}
-          error={clientNameHasError}
         />
-        <AppInput
-          placeholder="Client phone"
-          value={clientPhone}
-          onChangeText={setClientPhone}
-          keyboardType="phone-pad"
-          style={styles.input}
-        />
-        <AppInput
-          placeholder="Address"
-          value={address}
-          onChangeText={setAddress}
-          style={styles.input}
-        />
-        <AppText variant="caption" tone="secondary" style={styles.typeLabel}>
-          Site type
-        </AppText>
-        <View style={styles.typeRow}>
-          {siteTypes.map((type) => (
-            <AppButton
-              key={type.id}
-              title={type.name}
-              size="sm"
-              variant={siteTypeId === type.id ? "primary" : "secondary"}
-              onPress={() => {
-                setSiteTypeId(type.id);
-                if (siteTypeHasError) {
-                  setSiteTypeHasError(false);
-                }
-              }}
-              style={styles.typeButton}
-            />
-          ))}
-        </View>
-        <AppText variant="caption" tone="secondary" style={styles.typeLabel}>
-          Status
-        </AppText>
-        <View style={styles.typeRow}>
-          <AppButton
-            title="Active"
-            size="sm"
-            variant={status === "active" ? "primary" : "secondary"}
-            onPress={() => setStatus("active")}
-            style={styles.typeButton}
-          />
-          <AppButton
-            title="Completed"
-            size="sm"
-            variant={status === "completed" ? "primary" : "secondary"}
-            onPress={() => setStatus("completed")}
-            style={styles.typeButton}
-          />
-          <AppButton
-            title="On hold"
-            size="sm"
-            variant={status === "on_hold" ? "primary" : "secondary"}
-            onPress={() => setStatus("on_hold")}
-            style={styles.typeButton}
-          />
-        </View>
-        <AppInput
-          placeholder="Contract amount (optional)"
-          value={contractAmount}
-          onChangeText={(value) => {
-            setContractAmount(value);
-            if (contractAmountHasError) {
-              setContractAmountHasError(false);
-            }
+        <FormField
+          label="Description (optional)"
+          inputProps={{
+            value: description,
+            onChangeText: setDescription,
+            multiline: true,
+            style: styles.notesInput,
           }}
-          keyboardType="numeric"
-          style={styles.input}
-          error={contractAmountHasError}
         />
-        <AppInput
-          placeholder="Description (optional)"
-          value={description}
-          onChangeText={setDescription}
-          multiline
-          style={[styles.input, styles.notesInput]}
-        />
-        {!!error && (
-          <AppText variant="caption" tone="error" style={styles.errorText}>
-            {error}
-          </AppText>
-        )}
-        <View style={styles.actionRow}>
-          <AppButton title="Cancel" variant="secondary" onPress={onClose} />
-          <AppButton
-            title="Save"
-            loading={isSaving}
-            onPress={handleSave}
-            disabled={isSaving}
-          />
-        </View>
-      </ScrollView>
-    </AppModal>
+      </View>
+    </FormSheet>
   );
 };
 
 const styles = StyleSheet.create({
-  title: {
-    marginBottom: 12,
-  },
-  input: {
-    marginTop: 10,
-  },
-  typeLabel: {
-    marginTop: 12,
-    marginBottom: 8,
-  },
-  typeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  typeButton: {
-    marginBottom: 6,
-  },
   notesInput: {
-    minHeight: 70,
+    minHeight: 72,
     textAlignVertical: "top",
-  },
-  errorText: {
-    marginTop: 8,
-  },
-  actionRow: {
-    marginTop: 16,
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 10,
   },
 });

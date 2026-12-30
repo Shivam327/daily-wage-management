@@ -1,6 +1,7 @@
 export const validateAmountIsPositive = (value: number): string | null => {
-  if (Number.isNaN(value)) return "Amount must be a number";
+  if (!Number.isFinite(value)) return "Amount must be a number";
   if (value <= 0) return "Amount must be greater than 0";
+  if (value > 1e9) return "Amount is too large";
   return null;
 };
 
@@ -17,9 +18,10 @@ export const validatePhoneRequired = (phone: string): string | null => {
 export const validatePhoneFormat = (phone: string): string | null => {
   if (!phone || !phone.trim()) return "Phone number is required";
   // Basic validation: non-empty, reasonable length (5-20 characters)
-  const trimmed = phone.trim();
-  if (trimmed.length < 5) return "Phone number is too short";
-  if (trimmed.length > 20) return "Phone number is too long";
+  const digits = phone.replace(/[\s-]/g, "").replace(/^\+/, "");
+  if (!/^\d+$/.test(digits)) return "Phone number must contain only digits";
+  if (digits.length < 5) return "Phone number is too short";
+  if (digits.length > 15) return "Phone number is too long";
   return null;
 };
 export const validateRequiredField = (value: string, fieldName: string): string | null => {

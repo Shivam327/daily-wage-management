@@ -14,40 +14,9 @@
     "noEmit": true,
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
-    "baseUrl": ".",
     "paths": {
       "@/*": [
-        "src/*"
-      ],
-      "@/components/*": [
-        "src/components/*"
-      ],
-      "@/screens/*": [
-        "src/screens/*"
-      ],
-      "@/db/*": [
-        "src/db/*"
-      ],
-      "@/repositories/*": [
-        "src/repositories/*"
-      ],
-      "@/store/*": [
-        "src/store/*"
-      ],
-      "@/navigation/*": [
-        "src/navigation/*"
-      ],
-      "@/services/*": [
-        "src/services/*"
-      ],
-      "@/utils/*": [
-        "src/utils/*"
-      ],
-      "@/models/*": [
-        "src/models/*"
-      ],
-      "@/theme/*": [
-        "src/theme/*"
+        "./src/*"
       ]
     },
     "types": [
@@ -55,13 +24,13 @@
       "react-native",
       "react-native-reanimated",
       "expo",
-      "expo-sqlite"
+      "expo-sqlite",
+      "jest"
     ]
   },
   "include": [
     "src",
-    "App.tsx",
-    "app.config.ts"
+    "App.tsx"
   ],
   "exclude": [
     "node_modules",

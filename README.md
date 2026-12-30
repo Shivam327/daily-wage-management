@@ -1,304 +1,120 @@
-# Seva Management App
+# Contractor Flow
 
-A comprehensive local-first mobile application built with React Native and Expo for managing donations, pledges, and payments for seva (charity/service) organizations. The app provides complete tracking of donors, occasions, financial transactions, and expenses with offline-first SQLite storage.
+Offline pocket ledger for a small contractor who pays daily-wage labour: workers, sites, attendance, income, expenses and worker payments in one app. All data stays in a local SQLite database on the phone. No server, no account.
 
-## Overview
+Expo SDK 58, React Native 0.88 (New Architecture), TypeScript.
 
-Seva Management App helps organizations track and manage their donation activities efficiently. It provides a complete solution for:
+## Features
 
-- **Donor Management**: Track donor information, contact details, and donation history
-- **Occasion Management**: Manage recurring and one-time events/causes
-- **Pledge Tracking**: Record and monitor donor commitments
-- **Payment Processing**: Track received payments against pledges
-- **Expense Management**: Record and track expenses for occasions
-- **Financial Insights**: View summaries, trends, and analytics
-- **Communication**: Send WhatsApp reminders to donors
-- **Data Export**: Export data in CSV format for reporting
+- **Workers**: add by hand or import from contacts. Daily wage, month view of earned / paid / balance, statement.
+- **Sites**: per-site income, expenses and labour cost with profit/loss. Contract amount optional. Custom site types.
+- **Attendance**: mark who was present at which site on a day. Present at a second site the same day shows a warning.
+- **Money**: record income, expenses and worker payments (mode and type). Send a WhatsApp statement or payment note.
+- **Insights**: last N months of income and expenses (empty months show 0), top workers, top sites.
+- **Export**: CSV. Cells starting with `=`, `+`, `-` or `@` are prefixed with `'` so spreadsheets do not run them.
+- **Backup / restore**: JSON backup shared from cache, then deleted. Restore validates the whole file first, then runs in one transaction, so a bad file leaves existing data untouched. Bills, areas, items, catalogue, templates and business details are included (PDFs are not stored, they are regenerated). Settings, owner name and PIN are not in the backup.
+- **Billing**: labour bills for a site, either by **points** (fixed rate per point) or **running feet**. Rates are set per bill. Bills have areas (an area can repeat N times), sub-groups, extra-work lines and reusable templates. See [Billing](#billing).
+- **PIN lock**: optional 4-6 digit PIN, salted SHA-256 (`expo-crypto`). After 5 wrong tries the app locks with a growing delay (30 s base, 2 h cap). Guards casual access only; not strong against someone who copies the database file.
 
-## Key Features
+## Screen map
 
-### 🏠 Home Screen
+Bottom tabs (custom `AppTabBar`), each stack is native-stack:
 
-- Quick overview of current month's financial summary
-- Recent activity feed
-- Month-over-month comparison
-- Collection percentage and insights
-- Quick access to common actions
+| Tab | Screens |
+| --- | --- |
+| Home | `HomeScreen` |
+| Attendance | `AttendanceScreen` |
+| Workers | `WorkersListScreen` -> `WorkerDetailScreen` |
+| Sites | `SitesListScreen` -> `SiteDetailScreen` |
+| More | `MoreHomeScreen` -> Billing (bills, catalogue, templates, business details), Insights, Export, Import workers (contacts), Site types, Settings, About |
 
-### 📅 Month View
+Outside the tabs (`App.tsx`): `OnboardingScreen` (until an owner name is set) and `PinLockScreen`. Route names are in `src/constants/routes.ts`; navigator in `src/navigation/RootNavigator.tsx`.
 
-- View payments organized by month
-- Multiple view modes:
-  - **By Donor**: Group payments by donor
-  - **By Occasion**: Group payments by occasion with expense tracking
-  - **Detailed**: Complete payment list with filters
-- Filter by status (pending, partial, received)
-- Sort by various criteria
-- Export monthly data to CSV
+## Design system
 
-### 👥 Donors Management
+Tokens live in `src/theme/theme.ts` (light and dark) and `src/theme/layout.ts` (`TAB_BAR_HEIGHT`, layout helpers). Read them with `useAppTheme()`.
 
-- Complete donor profiles with contact information
-- Track all pledges and payments per donor
-- Monthly summaries for each donor
-- WhatsApp integration for reminders
-- Import donors from device contacts
-- Export donor payment history
+| Token | Values |
+| --- | --- |
+| Surfaces | `surface0` page, `surface1` card, `surface2` inputs/wells, `primaryDeep`, `onPrimary`, `textPrimary/Secondary/Tertiary`, `border` |
+| Tones | `primary`, `success`, `warning`, `error`, `neutral`, each `{ bg, fg, border }` |
+| Spacing | `xs 4, sm 8, md 12, lg 16, xl 24, xxl 32, xxxl 48` |
+| Radius | `sm 8, md 12, lg 16, pill` |
+| Type | 4 sizes: `display 28, title 18, body 14, caption 12` (`subtitle` is a legacy alias for 16); 2 weights: regular 400, semibold 600 |
+| Elevation | `none, sm, md, lg` (tinted shadow in light, border in dark) |
 
-### 🎯 Occasions Management
+### Shared components (`src/components`)
 
-- Support for recurring and one-time occasions
-- Track target amounts and progress
-- Expense tracking per occasion
-- Balance calculation (incoming - outgoing)
-- View all-time and monthly summaries
-- Manage pledges and payments per occasion
+Import from the folder index, e.g. `@/components/ui`.
 
-### 💰 Financial Tracking
+| Folder | Component | Use for |
+| --- | --- | --- |
+| `ui` | `AppText`, `AppButton`, `AppInput`, `AppIcon`, `IconButton` | text, buttons, inputs, icons (the only way to render these) |
+| `ui` | `ListItem` | every list row: title, subtitle, leading, value, status pill, chevron |
+| `ui` | `SummaryCard` | headline figure with up to 3 stats; `variant="hero"` for the deep-blue card |
+| `ui` | `SectionHeader`, `ProfileHeader`, `Avatar` | section titles with optional action, detail-screen header, initials |
+| `ui` | `Chip`, `ChipGroup`, `StatusPill`, `SegmentedControl` | filters, read-only status badges, 2-3 way switches |
+| `ui` | `ListToolbar` | search + sort + status chips + filters for list screens |
+| `ui` | `FilterBottomSheet`, `FilterTriggerChip`, `SortOptionList` | filter / sort sheets |
+| `ui` | `FormField`, `DateField` | labelled input with helper/error text, date picker |
+| `ui` | `FAB` | the single "add" action of a screen |
+| `ui` | `EmptyState`, `ErrorState`, `Skeleton` (`SkeletonRow`, `SkeletonCard`), `ProgressBar` | empty / error / loading / progress |
+| `layout` | `AppScreen`, `AppContentContainer`, `ScreenHeader`, `AppCard`, `AppDivider` | screen shell, header with actions, card surface |
+| `layout` | `PeriodPicker` | the period control: `mode` = `month`, `year-month` or `range` |
+| `layout` | `FilterBar`, `BottomActionBar` | period/sort/filter row, sticky bottom actions |
+| `overlay` | `FormSheet` | add/edit forms (title, fields, sticky footer, error banner) |
+| `overlay` | `SheetScaffold`, `AppModal`, `ConfirmModal` | custom sheets, base modal, destructive confirms |
+| `feedback` | `AppToast`, `ErrorBoundary` | toasts (`react-native-toast-message`), crash fallback |
+| `domain` | worker/site forms, payment, income, expense, `SiteTransactionModal`, `TransactionDetailModal`, `AccountStatementModal`, `AttendanceRow` | feature modals built from the pieces above |
+| `charts` | `BreakdownInsights`, `MonthlyTrendInsights`, `TopListInsights` | kept on purpose but currently unused (Insights uses lists); for planned graphs |
 
-- Real-time payment status tracking
-- Automatic calculation of pending amounts
-- Expense vs. income balance
-- Status indicators (pending, partial, received)
-- Monthly and all-time summaries
+### Rules
 
-### 📊 Insights & Analytics
+- Tokens only: no raw hex, no literal font sizes, no ad-hoc spacing. Add a token if one is missing.
+- Touch targets at least 44pt.
+- Every rupee amount goes through `formatMoney` (`src/utils/formatters.ts`).
+- One period control per screen (`PeriodPicker`).
+- `FAB` for add; do not add a second add button.
+- Lists use `ListItem`, summaries use `SummaryCard`, forms use `FormSheet` + `FormField`.
 
-- Text-based insights (no heavy charting libraries)
-- Monthly trends analysis
-- Top donors and occasions
-- Breakdown by donor and occasion
-- Financial summaries
+### Adding things
 
-### 📤 Data Management
+- **New screen**: wrap in `AppScreen` + `ScreenHeader`, add the route to `src/constants/routes.ts`, register it in `RootNavigator.tsx` (More stack for settings-like pages), export from `src/screens/index.ts` if needed.
+- **New list**: `ListToolbar` (or `FilterBar`) on top, `ListItem` rows, `EmptyState` / `SkeletonRow`, `FAB` for add.
+- **New form**: `FormSheet` with `FormField`s; validate with `src/utils/validation.ts`; toast on result.
 
-- **Export Options**:
-  - All payments
-  - Current month
-  - Custom month selection
-  - By donor
-  - By occasion
-- **Import Features**:
-  - Import donors from device contacts
-  - Backup/restore functionality (JSON)
-- CSV export for external analysis
+## Architecture and data
 
-### 🔔 Communication
+- `src/db`: SQLite connection and migrations (each migration and its version bump run in one transaction; append to `MIGRATIONS`).
+- `src/repositories`: all SQL, one file per table. `src/services`: summaries, analytics, backup, PIN lock, contacts. `src/store`: Zustand. `src/utils`: dates, formatting, validation, WhatsApp, statements. `src/models`, `src/hooks`, `src/constants`.
+- Only **present** attendance rows are stored; absent counts are computed (active workers minus present).
+- Each attendance row stores a **wage snapshot** (`attendance.wage`). Changing a worker's wage later only affects new days. Migration 7 added the column, filled it from each worker's current wage, and deleted stored absent rows. It cannot be undone, so back up before updating a phone with real data.
+- Migration 8 added the billing tables (bills, areas, items, catalogue, templates, business settings). Migration 9 added per-bill point/foot rates, area `repeatCount`, item `kind`/`feet`/`groupLabel`/`noteText`, catalogue `kind`, dropped untouched first-cut catalogue rows, and made the starter pack opt-in (`billStarterChosen` in `meta`).
+- Money is rounded with `round2` (`src/utils/formatters.ts`).
 
-- WhatsApp integration for payment reminders
-- Customizable message styles (short/detailed)
-- Send reminders for pending payments
-- Payment confirmation messages
+## Billing
 
-### 🎨 User Experience
+- **Where**: More > Billing (all bills, item catalogue, templates, business details) and Site detail > Bills tab (that site's bills, new bill).
+- **Bill types**: points (qty x point rate) and running feet (feet x foot rate). Rates live on the bill, not the catalogue. Extra work is free-form lines. An area can repeat N times (flats, floors). Items can be grouped under sub-group labels. Templates prefill areas and items.
+- **Flow**: draft (editable) -> sent (locked). To change a sent bill, duplicate it as a new version. Payments are **Site income rows tagged with the bill**, so they show in Site totals and Insights; there is no separate payments table.
+- **PDF**: built with `expo-print` and shared via the share sheet. It is regenerated on every share from current data, never stored.
+- **Starter pack**: on first use choose the electrical starter pack or start empty. The catalogue and templates have full create/edit/delete, so other trades can build their own. Measure labels (point, feet, etc.) are renamable.
+- **Money**: bill totals use exact paise formatting (`billMath`, tested in `src/__tests__`).
 
-- Light and dark theme support
-- System theme detection
-- PIN lock security
-- Intuitive navigation with bottom tabs
-- Search and filter capabilities
-- Responsive design
-
-## Technology Stack
-
-- **Framework**: React Native with Expo SDK 54
-- **Language**: TypeScript
-- **State Management**: Zustand
-- **Database**: SQLite (expo-sqlite)
-- **Navigation**: React Navigation (Stack & Bottom Tabs)
-- **UI Components**: Custom design system
-- **Date Handling**: date-fns
-- **Storage**: Local SQLite database
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js (v18 or later)
-- npm or yarn
-- Expo CLI
-- Android Studio (for Android development)
-- Xcode (for iOS development, macOS only)
-
-### Installation
-
-1. Clone the repository:
-
-```bash
-git clone <repository-url>
-cd contractor-flow
-```
-
-2. Install dependencies:
+## Run
 
 ```bash
 npm install
+npx expo start --clear   # scan the QR with Expo Go, or press a / i
+npm run android          # expo run:android (native dev build)
+npm run ios              # expo run:ios
+npm test                 # Jest (jest-expo), tests in src/__tests__
+npm run typecheck        # tsc --noEmit
+npm run lint             # expo lint
 ```
 
-3. Start the development server:
+Android emulator or USB device cannot reach Metro: run `adb reverse tcp:8081 tcp:8081`.
 
-```bash
-npm start
-# or
-npx expo start
-```
+## Build
 
-4. Run on your device:
-   - **Android**: Press `a` or scan QR code with Expo Go app
-   - **iOS**: Press `i` or scan QR code with Camera app (iOS)
-
-### Development Commands
-
-```bash
-# Start Expo development server
-npm start
-
-# Start with Android
-npm run android
-
-# Start with iOS
-npm run ios
-
-# Start with web
-npm run web
-
-# Clear Metro bundler cache
-npx expo start -c
-```
-
-## Project Structure
-
-```
-contractor-flow/
-├── src/
-│   ├── components/          # Reusable UI components
-│   │   ├── AppButton.tsx
-│   │   ├── AppChip.tsx
-│   │   ├── AppModal.tsx
-│   │   └── ...
-│   ├── screens/            # Screen components
-│   │   ├── Home/
-│   │   ├── Donors/
-│   │   ├── Occasions/
-│   │   ├── Month/
-│   │   ├── Insights/
-│   │   ├── Settings/
-│   │   └── More/
-│   ├── repositories/       # Data access layer
-│   ├── services/           # Business logic
-│   ├── models/             # TypeScript type definitions
-│   ├── navigation/         # Navigation setup
-│   ├── store/              # Zustand state management
-│   ├── db/                 # Database migrations
-│   └── utils/              # Utility functions
-├── assets/                 # Images and static assets
-├── app.json                # Expo configuration
-├── package.json
-└── README.md
-```
-
-## Core Concepts
-
-### Donors
-
-Donors are individuals or organizations who make donations. Each donor has:
-
-- Name and contact information
-- Phone number (for WhatsApp integration)
-- Notes
-- Status (active/inactive)
-- Associated pledges and payments
-
-### Occasions
-
-Occasions represent events or causes for which donations are collected:
-
-- **Recurring**: Regular events (monthly, yearly, etc.)
-- **One-time**: Single events with specific dates
-- Can have target amounts
-- Track expenses separately
-
-### Pledges
-
-Pledges are commitments from donors to contribute to occasions:
-
-- Expected amount
-- Recurring or one-time
-- Linked to specific donor and occasion
-
-### Payments
-
-Payments are actual received amounts:
-
-- Linked to pledges
-- Tracked by month
-- Status: pending, partial, or received
-- Can include notes and received date
-
-### Expenses
-
-Expenses track money spent for occasions:
-
-- Amount and description
-- Date and month tracking
-- Used to calculate net balance (income - expenses)
-
-## Data Flow
-
-1. **Create Occasion** → Define the cause/event
-2. **Add Donors** → Register contributors
-3. **Create Pledges** → Link donors to occasions with expected amounts
-4. **Record Payments** → Track received amounts monthly
-5. **Track Expenses** → Record spending for occasions
-6. **View Insights** → Analyze financial data and trends
-
-## Security & Privacy
-
-- **Local Storage**: All data stored locally in SQLite
-- **PIN Lock**: Optional PIN protection for app access
-- **No Cloud Sync**: Data remains on device (unless exported)
-- **Backup**: Manual backup/restore via JSON export
-
-## Export & Backup
-
-The app provides multiple export options:
-
-- **CSV Export**: For spreadsheet analysis
-  - All payments
-  - Monthly reports
-  - Donor-wise reports
-  - Occasion-wise reports
-- **JSON Backup**: Complete data backup/restore
-- **Contact Import**: Import donors from device contacts
-
-## WhatsApp Integration
-
-- Send payment reminders to donors
-- Customizable message templates
-- Automatic pending amount calculation
-- Payment confirmation messages
-
-## Theme Support
-
-- Light theme
-- Dark theme
-- System theme (follows device settings)
-- Consistent design system across all screens
-
-## Contributing
-
-This is a private project. For questions or issues, please contact the maintainer.
-
-## License
-
-Private - All rights reserved
-
-## Support
-
-For build and deployment instructions, see [BUILD.md](./BUILD.md)
-
----
-
-**Version**: 1.0.0  
-**Expo SDK**: 54  
-**React Native**: 0.81.5
+EAS builds (production AAB, internal APK): see [BUILD.md](BUILD.md). Keep `credentials/` and keystore files out of git.

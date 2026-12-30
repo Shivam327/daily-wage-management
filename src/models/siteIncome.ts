@@ -7,6 +7,7 @@ export interface SiteIncome {
   paymentMode?: string | null;
   paymentType?: string | null;
   description?: string | null;
+  billId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -32,7 +32,7 @@ export const ConfirmModal: React.FC<Props> = ({
   return (
     <AppModal visible={visible} onRequestClose={onCancel}>
       <View>
-        <AppText variant="subtitle" style={styles.title}>
+        <AppText variant="subtitle" weight="semibold" style={styles.title}>
           {title}
         </AppText>
         <AppText variant="body" style={styles.message}>
@@ -71,7 +71,6 @@ export const ConfirmModal: React.FC<Props> = ({
 const styles = StyleSheet.create({
   title: {
     marginBottom: 12,
-    fontWeight: "600",
   },
   message: {
     marginBottom: 16,

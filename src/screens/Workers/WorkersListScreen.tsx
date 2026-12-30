@@ -1,17 +1,15 @@
 import {
-  AppCard,
-  AppChip,
-  AppChipGroup,
-  AppContentContainer,
-  FilterBottomSheet,
-  FilterTriggerChip,
-  AppHeader,
   AppIcon,
-  AppInput,
   AppScreen,
-  SortOptionList,
-  AppText,
+  Avatar,
   EmptyState,
+  FAB,
+  FilterBottomSheet,
+  ListItem,
+  ListToolbar,
+  ScreenHeader,
+  SkeletonRow,
+  SortOptionList,
   showError,
   showSuccess,
   WorkerFormModal,
@@ -20,18 +18,12 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type { Worker, WorkerStatus } from "@/models";
 import { WorkerRepository } from "@/repositories";
 import { useAppTheme } from "@/theme";
-import { animateListChange, getAvatarColor } from "@/utils";
+import { formatMoney, formatPhoneDisplay } from "@/utils/formatters";
+import { animateListChange } from "@/utils/layoutAnimation";
 import { useFocusEffect } from "@react-navigation/native";
-import { StackScreenProps } from "@react-navigation/stack";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  RefreshControl,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 
 type WorkersStackParamList = {
   WorkersList: undefined;
@@ -175,217 +167,147 @@ export const WorkersListScreen: React.FC<Props> = ({ navigation }) => {
     }
   };
 
+  const clearFilters = (): void => {
+    setSearch("");
+    setStatusFilter("all");
+  };
+  const hasNoData: boolean = workers.length === 0;
+  const sortLabel =
+    WORKER_SORT_OPTIONS.find((option) => option.key === sortKey)?.label ?? "";
+
   return (
     <AppScreen>
-      <AppContentContainer>
-        <AppHeader
-          title="Workers"
-          rightActions={[
-            { icon: "add", onPress: () => setIsModalVisible(true) },
+      <ScreenHeader title="Workers" />
+      <View style={{ paddingHorizontal: theme.spacing.lg }}>
+        <ListToolbar
+          search={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search by name or phone"
+          sortLabel={sortLabel}
+          onSortPress={() => setIsFilterSheetVisible(true)}
+          statusOptions={[
+            { key: "all", label: "All" },
+            { key: "active", label: "Active" },
+            { key: "inactive", label: "Inactive" },
           ]}
+          statusValue={statusFilter}
+          onStatusChange={(key: string) =>
+            setStatusFilter(key as WorkerStatus | "all")
+          }
         />
-        <AppInput
-          placeholder="Search workers..."
-          accessibilityRole="search"
-          accessibilityLabel="Search workers"
-          value={search}
-          onChangeText={setSearch}
-          style={styles.search}
-        />
-        <View style={styles.filterRow}>
-          <AppChipGroup
-            value={statusFilter}
-            onChange={(key: string) =>
-              setStatusFilter(key as WorkerStatus | "all")
-            }
-            options={[
-              { key: "all", label: "All" },
-              { key: "active", label: "Active" },
-              { key: "inactive", label: "Inactive" },
-            ]}
-            style={styles.filterGroup}
-            containerStyle={styles.filterGroupContainer}
-          />
-          <FilterTriggerChip
-            onPress={() => setIsFilterSheetVisible(true)}
-            activeCount={activeFilterCount}
-          />
+      </View>
+      {isLoading ? (
+        <View style={{ paddingHorizontal: theme.spacing.lg }}>
+          {[0, 1, 2, 3, 4, 5].map((key) => (
+            <SkeletonRow key={key} />
+          ))}
         </View>
-        {isLoading ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={theme.colors.primary} />
-          </View>
-        ) : (
-          <FlatList
-            style={styles.list}
-            contentContainerStyle={styles.listContent}
-            data={filteredWorkers}
-            keyExtractor={(item) => item.id}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefreshing}
-                onRefresh={() => {
-                  handleRefresh().catch((error) => {
-                    console.error(error);
-                    showError("Could not refresh workers.");
-                  });
+      ) : (
+        <FlatList
+          style={styles.list}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: theme.spacing.xxxl * 2 },
+          ]}
+          data={filteredWorkers}
+          keyExtractor={(item) => item.id}
+          ItemSeparatorComponent={() => (
+            <View
+              style={{
+                height: StyleSheet.hairlineWidth,
+                backgroundColor: theme.colors.border,
+              }}
+            />
+          )}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={() => {
+                handleRefresh().catch((error) => {
+                  console.error(error);
+                  showError("Could not refresh workers.");
+                });
+              }}
+              tintColor={theme.colors.primary}
+            />
+          }
+          renderItem={({ item }) => {
+            return (
+              <ListItem
+                title={item.name}
+                subtitle={formatPhoneDisplay(item.phone)}
+                leading={<Avatar name={item.name} />}
+                value={`${formatMoney(item.dailyWage)}/day`}
+                status={{
+                  label: item.status === "active" ? "Active" : "Inactive",
+                  tone: item.status === "active" ? "success" : "neutral",
                 }}
-                tintColor={theme.colors.primary}
-              />
-            }
-            renderItem={({ item }) => (
-              <TouchableOpacity
+                statusInline
+                chevron
                 onPress={() =>
                   navigation.navigate("WorkerDetail", { workerId: item.id })
                 }
-              >
-                <AppCard style={styles.card}>
-                  <View style={styles.row}>
-                    <View style={styles.leftSection}>
-                      <View
-                        style={[
-                          styles.avatar,
-                          {
-                            backgroundColor: `${getAvatarColor(item.name)}26`,
-                          },
-                        ]}
-                      >
-                        <AppText
-                          variant="body"
-                          weight="semibold"
-                          style={{ color: getAvatarColor(item.name) }}
-                        >
-                          {item.name.charAt(0).toUpperCase()}
-                        </AppText>
-                      </View>
-                      <View style={styles.main}>
-                        <AppText variant="body" weight="semibold">
-                          {item.name}
-                        </AppText>
-                        <AppText variant="caption" tone="secondary">
-                          {item.phone}
-                        </AppText>
-                      </View>
-                    </View>
-                    <View style={styles.rightSection}>
-                      <AppText variant="body" weight="semibold">
-                        Rs {item.dailyWage}/day
-                      </AppText>
-                      <AppChip
-                        label={item.status === "active" ? "Active" : "Inactive"}
-                        variant="status"
-                        tone={item.status === "active" ? "success" : "default"}
-                        style={styles.statusChip}
-                      />
-                    </View>
-                    <View style={styles.chevron}>
-                      <AppIcon
-                        name="forward"
-                        color={theme.colors.textSecondary}
-                      />
-                    </View>
-                  </View>
-                </AppCard>
-              </TouchableOpacity>
-            )}
-            ListEmptyComponent={
-              <EmptyState
-                title="No workers found"
-                message="Try changing your search or filter."
-                iconName="workers"
               />
-            }
-          />
-        )}
-        <WorkerFormModal
-          visible={isModalVisible}
-          onClose={() => setIsModalVisible(false)}
-          onSave={handleCreateWorker}
+            );
+          }}
+          ListEmptyComponent={
+            hasNoData ? (
+              <EmptyState
+                variant="no-data"
+                iconName="workers"
+                title="No workers yet"
+                message="Add the people who work for you to mark attendance and track what you owe them."
+                actionLabel="Add your first worker"
+                onActionPress={() => setIsModalVisible(true)}
+              />
+            ) : (
+              <EmptyState
+                variant="no-results"
+                title="No workers match"
+                message="Try a different name or phone number, or clear the filters."
+                onClearFilters={clearFilters}
+              />
+            )
+          }
         />
-        <FilterBottomSheet
-          visible={isFilterSheetVisible}
-          onClose={() => setIsFilterSheetVisible(false)}
-          title="Worker filters"
-          hasActiveFilters={activeFilterCount > 0}
-          onReset={() => setSortKey("name-asc")}
-        >
-          <SortOptionList
-            value={sortKey}
-            options={WORKER_SORT_OPTIONS}
-            onChange={(key: string) => setSortKey(key as WorkerSortKey)}
-            label="Sort by"
-          />
-        </FilterBottomSheet>
-      </AppContentContainer>
+      )}
+      <FAB
+        label="Add worker"
+        extended
+        icon={<AppIcon name="add" size={22} color={theme.colors.onPrimary} />}
+        onPress={() => setIsModalVisible(true)}
+      />
+      <WorkerFormModal
+        visible={isModalVisible}
+        onClose={() => setIsModalVisible(false)}
+        onSave={handleCreateWorker}
+      />
+      <FilterBottomSheet
+        visible={isFilterSheetVisible}
+        onClose={() => setIsFilterSheetVisible(false)}
+        title="Sort workers"
+        hasActiveFilters={activeFilterCount > 0}
+        onReset={() => setSortKey("name-asc")}
+      >
+        <SortOptionList
+          value={sortKey}
+          options={WORKER_SORT_OPTIONS}
+          onChange={(key: string) => setSortKey(key as WorkerSortKey)}
+          label="Sort by"
+        />
+      </FilterBottomSheet>
     </AppScreen>
   );
 };
 
 const styles = StyleSheet.create({
-  search: {
-    marginTop: 12,
-    marginBottom: 10,
-  },
-  filterRow: {
-    marginBottom: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  filterGroupContainer: {
-    flex: 1,
-  },
-  filterGroup: {
-    justifyContent: "center",
-  },
-  card: {
-    marginBottom: 10,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  leftSection: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-  },
+  list: { flex: 1 },
+  listContent: { flexGrow: 1 },
   avatar: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 10,
-  },
-  main: {
-    flex: 1,
-    marginRight: 8,
-  },
-  rightSection: {
-    alignItems: "flex-end",
-    marginRight: 8,
-    gap: 4,
-  },
-  statusChip: {
-    minHeight: 24,
-    paddingVertical: 4,
-  },
-  chevron: {
-    marginLeft: 4,
-  },
-  empty: {
-    paddingVertical: 32,
-    alignItems: "center",
-  },
-  list: {
-    flex: 1,
-  },
-  listContent: {
-    paddingBottom: 20,
-  },
-  loadingWrap: {
-    flex: 1,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },

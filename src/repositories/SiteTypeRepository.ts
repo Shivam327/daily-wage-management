@@ -1,15 +1,8 @@
 import type { SiteType } from "@/models";
+import { DEFAULT_SITE_TYPES } from "@/constants/siteTypes";
 import { executeSql, mapRows, toBool } from "./common";
 const tableName = "site_types";
 const baseQuery = `SELECT * FROM ${tableName}`;
-const DEFAULT_SITE_TYPES: readonly string[] = [
-  "Interior",
-  "Wiring",
-  "Building",
-  "Renovation",
-  "Maintenance",
-  "Other",
-] as const;
 
 const mapSiteTypeRow = (row: {
   id: string;
@@ -36,6 +29,20 @@ export const SiteTypeRepository = {
   async create(siteType: SiteType): Promise<void> {
     await executeSql(
       `INSERT INTO ${tableName} (id, name, isDefault, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?);`,
+      [
+        siteType.id,
+        siteType.name.trim(),
+        siteType.isDefault ? 1 : 0,
+        siteType.createdAt,
+        siteType.updatedAt,
+      ],
+    );
+  },
+
+  async upsert(siteType: SiteType): Promise<void> {
+    await executeSql(
+      `INSERT OR REPLACE INTO ${tableName} (id, name, isDefault, createdAt, updatedAt)
        VALUES (?, ?, ?, ?, ?);`,
       [
         siteType.id,
@@ -81,11 +88,11 @@ export const SiteTypeRepository = {
 
   async seedDefaults(): Promise<void> {
     const now = new Date().toISOString();
-    for (const defaultName of DEFAULT_SITE_TYPES) {
+    for (const { id, name } of DEFAULT_SITE_TYPES) {
       await executeSql(
         `INSERT OR IGNORE INTO ${tableName} (id, name, isDefault, createdAt, updatedAt)
          VALUES (?, ?, 1, ?, ?);`,
-        [`site-type-${defaultName.toLowerCase()}`, defaultName, now, now],
+        [id, name, now, now],
       );
     }
   },

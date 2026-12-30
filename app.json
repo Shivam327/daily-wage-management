@@ -24,7 +24,13 @@
       "expo-sharing",
       "expo-sqlite",
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow $(PRODUCT_NAME) to access your contacts so you can pick a worker's phone number."
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true
@@ -32,6 +38,7 @@
     "android": {
       "package": "com.shivam_thaker.seva_management",
       "versionCode": 1,
+      "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"

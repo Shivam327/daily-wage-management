@@ -1,5 +1,6 @@
 import type { SiteExpense } from "@/models";
 import { executeSql, mapRows } from "./common";
+import { round2 } from "@/utils/formatters";
 const tableName = "site_expenses";
 const baseQuery = `SELECT * FROM ${tableName}`;
 const SITE_EXPENSE_UPDATE_FIELDS = new Set<keyof SiteExpense>([
@@ -54,7 +55,7 @@ export const SiteExpenseRepository = {
       [
         entry.id,
         entry.siteId,
-        entry.amount,
+        round2(entry.amount),
         entry.date,
         entry.month,
         entry.category ?? null,
@@ -73,7 +74,8 @@ export const SiteExpenseRepository = {
         continue;
       }
       fields.push(`${key} = ?`);
-      values.push((value as string | number | null | undefined) ?? null);
+      const v = key === "amount" && typeof value === "number" ? round2(value) : value;
+      values.push((v as string | number | null | undefined) ?? null);
     }
     if (fields.length === 0) {
       return;

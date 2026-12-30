@@ -1,12 +1,16 @@
 import { AppModal } from "@/components/overlay/AppModal";
+import { SheetScaffold } from "@/components/overlay/SheetScaffold";
 import { AppButton } from "@/components/ui/AppButton";
-import { AppChipGroup } from "@/components/ui/AppChipGroup";
 import { AppIcon } from "@/components/ui/AppIcon";
-import { AppInput } from "@/components/ui/AppInput";
+import { FormField } from "@/components/ui/FormField";
 import { AppText } from "@/components/ui/AppText";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { showError } from "@/components/feedback";
+import { PdfService } from "@/services/PdfService";
+import { buildStatementHtml } from "@/utils/statementPdf";
 import { useAppTheme } from "@/theme";
 import React from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 export type StatementScope = "current" | "previous" | "allTime";
 
@@ -21,9 +25,9 @@ type AccountStatementModalProps = {
 };
 
 const scopeOptions = [
-  { key: "current", label: "This month" },
-  { key: "previous", label: "Last month" },
-  { key: "allTime", label: "All time" },
+  { value: "current", label: "This month" },
+  { value: "previous", label: "Last month" },
+  { value: "allTime", label: "All time" },
 ] as const;
 
 export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
@@ -94,107 +98,101 @@ export const AccountStatementModal: React.FC<AccountStatementModalProps> = ({
     }
   };
 
+  const handleSharePdf = async (): Promise<void> => {
+    setIsSending(true);
+    try {
+      const uri = await PdfService.htmlToPdfFile(buildStatementHtml(messagePreview), "statements", "statement.pdf");
+      await PdfService.sharePdf(uri, "Account statement");
+    } catch (error) {
+      console.error(error);
+      showError("Could not share PDF.");
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const canSend = !!phone.trim() && !!messagePreview.trim();
   return (
-    <AppModal visible={visible} onRequestClose={onClose}>
-      <View style={styles.root}>
-        <AppText variant="subtitle" weight="semibold">
-          Account Statement
-        </AppText>
-        <AppText variant="caption" tone="secondary" style={styles.monthText}>
-          Reference month: {currentMonth}
-        </AppText>
-        <AppChipGroup
-          value={scope}
-          onChange={(nextScope) => handleChangeScope(nextScope as StatementScope)}
-          options={[...scopeOptions]}
-          chipAccessibilityRole="tab"
-          chipLabelPrefix="Statement scope"
-          style={styles.scopeGroup}
-        />
-        <View
-          style={[
-            styles.previewWrap,
-            {
-              borderColor: theme.colors.border,
-              backgroundColor: theme.colors.surface,
-            },
-          ]}
-        >
-          {isLoadingPreview ? (
-            <View style={styles.previewLoading}>
+    <AppModal visible={visible} onRequestClose={onClose} variant="bottom" animationType="slide">
+      <SheetScaffold
+        title="Account statement"
+        onClose={onClose}
+        footer={
+          <View
+            style={[
+              styles.footer,
+              { padding: theme.spacing.lg, borderTopColor: theme.colors.border },
+            ]}
+          >
+            <AppButton
+              title="Send via WhatsApp"
+              size="lg"
+              fullWidth
+              onPress={() => {
+                handleSend().catch((error) => {
+                  console.error(error);
+                });
+              }}
+              loading={isSending}
+              disabled={!canSend}
+              iconLeft={<AppIcon name="whatsapp" size={16} color={theme.colors.onPrimary} />}
+            />
+            <AppButton
+              title="Share as PDF"
+              variant="secondary"
+              size="lg"
+              fullWidth
+              onPress={() => void handleSharePdf()}
+              loading={isSending}
+              disabled={!messagePreview.trim()}
+            />
+          </View>
+        }
+      >
+        <View style={{ rowGap: theme.spacing.lg }}>
+          <View style={{ rowGap: theme.spacing.sm }}>
+            <AppText variant="caption" tone="secondary">
+              Reference month: {currentMonth}
+            </AppText>
+            <SegmentedControl
+              options={[...scopeOptions]}
+              value={scope}
+              onChange={(next) => handleChangeScope(next as StatementScope)}
+            />
+          </View>
+          <View
+            style={[
+              styles.preview,
+              {
+                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.surface1,
+                borderRadius: theme.radius.md,
+                padding: theme.spacing.lg,
+              },
+            ]}
+          >
+            {isLoadingPreview ? (
               <ActivityIndicator size="small" color={theme.colors.primary} />
-            </View>
-          ) : (
-            <ScrollView style={styles.previewScroll} showsVerticalScrollIndicator>
-              <AppText variant="caption">{messagePreview}</AppText>
-            </ScrollView>
-          )}
-        </View>
-        <AppText variant="caption" tone="secondary" style={styles.inputLabel}>
-          {recipientLabel}
-        </AppText>
-        <AppInput
-          value={phone}
-          onChangeText={setPhone}
-          placeholder="Enter WhatsApp number"
-          keyboardType="phone-pad"
-          accessibilityLabel={recipientLabel}
-          style={styles.input}
-        />
-        <View style={styles.actions}>
-          <AppButton title="Close" variant="secondary" onPress={onClose} />
-          <AppButton
-            title="Send via WhatsApp"
-            onPress={() => {
-              handleSend().catch((error) => {
-                console.error(error);
-              });
+            ) : (
+              <AppText variant="body">{messagePreview}</AppText>
+            )}
+          </View>
+          <FormField
+            label={recipientLabel}
+            inputProps={{
+              value: phone,
+              onChangeText: setPhone,
+              placeholder: "Enter WhatsApp number",
+              keyboardType: "phone-pad",
             }}
-            loading={isSending}
-            disabled={!phone.trim() || !messagePreview.trim()}
-            iconLeft={<AppIcon name="whatsapp" size={14} color="#ffffff" />}
           />
         </View>
-      </View>
+      </SheetScaffold>
     </AppModal>
   );
 };
 
 const styles = StyleSheet.create({
-  root: {
-    gap: 10,
-  },
-  monthText: {
-    marginTop: -4,
-  },
-  scopeGroup: {
-    justifyContent: "center",
-  },
-  previewWrap: {
-    borderWidth: 1,
-    borderRadius: 10,
-    minHeight: 220,
-    maxHeight: 320,
-  },
-  previewLoading: {
-    minHeight: 220,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  previewScroll: {
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-  },
-  inputLabel: {
-    marginTop: 4,
-  },
-  input: {
-    marginTop: -2,
-  },
-  actions: {
-    marginTop: 6,
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 8,
-  },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, rowGap: 8 },
+  preview: { borderWidth: 1, minHeight: 160, justifyContent: "center" },
 });

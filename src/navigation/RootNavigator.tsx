@@ -1,8 +1,8 @@
 import React from "react";
 import { NavigationContainer, NavigatorScreenParams } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { createStackNavigator } from "@react-navigation/stack";
-import { AppIcon } from "@/components/ui/AppIcon";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { AppTabBar } from "@/navigation/AppTabBar";
 import { HomeScreen } from "@/screens/Home/HomeScreen";
 import { AttendanceScreen } from "@/screens/Attendance/AttendanceScreen";
 import { WorkersListScreen } from "@/screens/Workers/WorkersListScreen";
@@ -15,8 +15,13 @@ import { SettingsScreen } from "@/screens/Settings/SettingsScreen";
 import { AboutScreen } from "@/screens/Settings/AboutScreen";
 import { ExportScreen } from "@/screens/More/ExportScreen";
 import { ImportWorkersFromContactsScreen } from "@/screens/More/ImportWorkersFromContactsScreen";
+import { BillDetailScreen } from "@/screens/Billing/BillDetailScreen";
+import { BillEditorScreen } from "@/screens/Billing/BillEditorScreen";
+import { BusinessDetailsScreen } from "@/screens/Billing/BusinessDetailsScreen";
+import { AllBillsScreen } from "@/screens/Billing/AllBillsScreen";
+import { AreaTemplatesScreen } from "@/screens/Billing/AreaTemplatesScreen";
+import { ItemCatalogueScreen } from "@/screens/Billing/ItemCatalogueScreen";
 import { SiteTypesScreen } from "@/screens/More/SiteTypesScreen";
-import { useAppTheme } from "@/theme/ThemeProvider";
 import {
   MORE_STACK_ROUTES,
   ROOT_TAB_ROUTES,
@@ -32,6 +37,8 @@ type WorkersStackParamList = {
 type SitesStackParamList = {
   SitesList: undefined;
   SiteDetail: { siteId: string };
+  BillDetail: { billId: string };
+  BillEditor: { billId: string };
 };
 
 type MoreStackParamList = {
@@ -41,6 +48,10 @@ type MoreStackParamList = {
   Export: undefined;
   About: undefined;
   SiteTypes: undefined;
+  ItemCatalogue: undefined;
+  BusinessDetails: undefined;
+  BillTemplates: undefined;
+  AllBills: undefined;
   ImportWorkersFromContacts: undefined;
 };
 
@@ -52,9 +63,9 @@ export type RootTabParamList = {
   MoreStack: NavigatorScreenParams<MoreStackParamList> | undefined;
 };
 
-const WorkersStack = createStackNavigator<WorkersStackParamList>();
-const SitesStack = createStackNavigator<SitesStackParamList>();
-const MoreStack = createStackNavigator<MoreStackParamList>();
+const WorkersStack = createNativeStackNavigator<WorkersStackParamList>();
+const SitesStack = createNativeStackNavigator<SitesStackParamList>();
+const MoreStack = createNativeStackNavigator<MoreStackParamList>();
 const Tab = createBottomTabNavigator<RootTabParamList>();
 
 const WorkersStackNavigator = () => (
@@ -68,6 +79,8 @@ const SitesStackNavigator = () => (
   <SitesStack.Navigator screenOptions={{ headerShown: false }}>
     <SitesStack.Screen name={SITE_STACK_ROUTES.list} component={SitesListScreen} />
     <SitesStack.Screen name={SITE_STACK_ROUTES.detail} component={SiteDetailScreen} />
+    <SitesStack.Screen name={SITE_STACK_ROUTES.billDetail} component={BillDetailScreen} />
+    <SitesStack.Screen name={SITE_STACK_ROUTES.billEditor} component={BillEditorScreen} />
   </SitesStack.Navigator>
 );
 
@@ -79,6 +92,10 @@ const MoreStackNavigator = () => (
     <MoreStack.Screen name={MORE_STACK_ROUTES.about} component={AboutScreen} />
     <MoreStack.Screen name={MORE_STACK_ROUTES.export} component={ExportScreen} />
     <MoreStack.Screen name={MORE_STACK_ROUTES.siteTypes} component={SiteTypesScreen} />
+    <MoreStack.Screen name={MORE_STACK_ROUTES.itemCatalogue} component={ItemCatalogueScreen} />
+    <MoreStack.Screen name={MORE_STACK_ROUTES.businessDetails} component={BusinessDetailsScreen} />
+    <MoreStack.Screen name={MORE_STACK_ROUTES.billTemplates} component={AreaTemplatesScreen} />
+    <MoreStack.Screen name={MORE_STACK_ROUTES.allBills} component={AllBillsScreen} />
     <MoreStack.Screen
       name={MORE_STACK_ROUTES.importWorkersFromContacts}
       component={ImportWorkersFromContactsScreen}
@@ -87,75 +104,12 @@ const MoreStackNavigator = () => (
 );
 
 export const RootNavigator: React.FC = () => {
-  const { theme } = useAppTheme();
-
   return (
     <NavigationContainer>
       <Tab.Navigator
         initialRouteName={ROOT_TAB_ROUTES.home}
-        screenOptions={({ route }) => ({
-          headerShown: false,
-          tabBarShowLabel: true,
-          tabBarStyle: {
-            borderTopLeftRadius: 16,
-            borderTopRightRadius: 16,
-            height: 60,
-            position: "absolute",
-          },
-          tabBarIcon: ({ focused }) => {
-            if (route.name === ROOT_TAB_ROUTES.home) {
-              return (
-                <AppIcon
-                  name="home"
-                  color={
-                    focused ? theme.colors.primary : theme.colors.textSecondary
-                  }
-                />
-              );
-            }
-            if (route.name === ROOT_TAB_ROUTES.attendance) {
-              return (
-                <AppIcon
-                  name="attendance"
-                  color={
-                    focused ? theme.colors.primary : theme.colors.textSecondary
-                  }
-                />
-              );
-            }
-            if (route.name === ROOT_TAB_ROUTES.workersStack) {
-              return (
-                <AppIcon
-                  name="workers"
-                  color={
-                    focused ? theme.colors.primary : theme.colors.textSecondary
-                  }
-                />
-              );
-            }
-            if (route.name === ROOT_TAB_ROUTES.sitesStack) {
-              return (
-                <AppIcon
-                  name="sites"
-                  color={
-                    focused ? theme.colors.primary : theme.colors.textSecondary
-                  }
-                />
-              );
-            }
-            return (
-              <AppIcon
-                name="more"
-                color={
-                  focused ? theme.colors.primary : theme.colors.textSecondary
-                }
-              />
-            );
-          },
-          tabBarActiveTintColor: theme.colors.primary,
-          tabBarInactiveTintColor: theme.colors.textSecondary,
-          tabBarLabelStyle: { fontSize: 10 },
-        })}
+        tabBar={(props) => <AppTabBar {...props} />}
+        screenOptions={{ headerShown: false }}
       >
         <Tab.Screen
           name={ROOT_TAB_ROUTES.home}

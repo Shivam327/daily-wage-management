@@ -1,15 +1,22 @@
 import {
+  AppButton,
+  AppCard,
   AppContentContainer,
-  AppHeader,
   AppIcon,
-  AppInsetDivider,
   AppScreen,
-  AppSectionCard,
   AppText,
-  MonthSelector,
+  ErrorState,
+  ListItem,
+  PeriodPicker,
+  ScreenHeader,
+  SectionHeader,
   showError,
-  StatTile,
+  Skeleton,
+  SkeletonCard,
+  StatusPill,
+  SummaryCard,
 } from "@/components";
+import { ROOT_TAB_ROUTES } from "@/constants/routes";
 import type { Site, SiteExpense, SiteIncome, WorkerPayment } from "@/models";
 import {
   AttendanceRepository,
@@ -17,24 +24,23 @@ import {
   SiteIncomeRepository,
   SiteRepository,
   WorkerPaymentRepository,
+  WorkerRepository,
 } from "@/repositories";
 import { useAppTheme } from "@/theme/ThemeProvider";
-import { formatDisplayDate, getCurrentMonth } from "@/utils/date";
-import { useFocusEffect } from "@react-navigation/native";
+import { getCurrentMonth } from "@/utils/date";
+import { formatDateLong, formatMoney } from "@/utils/formatters";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { format } from "date-fns";
 import React from "react";
-import {
-  ActivityIndicator,
-  RefreshControl,
-  StyleSheet,
-  View,
-} from "react-native";
+import { RefreshControl, View } from "react-native";
 
 interface DashboardSummary {
   totalIncome: number;
   totalExpenses: number;
   totalWorkerPayments: number;
   activeSites: number;
+  /** Sum over workers of max(earned - paid, 0) for the selected month. */
+  owed: number;
 }
 
 interface DashboardHighlights {
@@ -48,11 +54,14 @@ interface DashboardHighlights {
 
 export const HomeScreen: React.FC = () => {
   const { theme } = useAppTheme();
+  const navigation = useNavigation<any>();
+  const [hasError, setHasError] = React.useState<boolean>(false);
   const [summary, setSummary] = React.useState<DashboardSummary>({
     totalIncome: 0,
     totalExpenses: 0,
     totalWorkerPayments: 0,
     activeSites: 0,
+    owed: 0,
   });
   const [highlights, setHighlights] = React.useState<DashboardHighlights>({
     topIncomeSiteName: "-",
@@ -74,13 +83,15 @@ export const HomeScreen: React.FC = () => {
   const loadDashboardData = React.useCallback(async (): Promise<void> => {
     try {
       const today = format(new Date(), "yyyy-MM-dd");
-      const [sites, incomes, expenses, workerPayments, dailySummary] =
+      const [sites, incomes, expenses, workerPayments, dailySummary, activeWorkers, workerStats] =
         await Promise.all([
           SiteRepository.list(),
           SiteIncomeRepository.listByMonth(selectedMonth),
           SiteExpenseRepository.listByMonth(selectedMonth),
           WorkerPaymentRepository.listByMonth(selectedMonth),
           AttendanceRepository.getDailySummary(today),
+          WorkerRepository.list({ status: "active" }),
+          AttendanceRepository.getWorkerMonthlyStats(selectedMonth),
         ]);
       const activeSites = sites.filter(
         (site: Site) => site.status === "active",
@@ -123,11 +134,20 @@ export const HomeScreen: React.FC = () => {
       const latestPayment = [...workerPayments].sort((a, b) =>
         b.date.localeCompare(a.date),
       )[0];
+      const paidByWorker = new Map<string, number>();
+      workerPayments.forEach((p: WorkerPayment) =>
+        paidByWorker.set(p.workerId, (paidByWorker.get(p.workerId) ?? 0) + p.amount),
+      );
+      const owed = workerStats.reduce(
+        (sum, w) => sum + Math.max(w.totalEarned - (paidByWorker.get(w.workerId) ?? 0), 0),
+        0,
+      );
       setSummary({
         totalIncome,
         totalExpenses,
         totalWorkerPayments,
         activeSites: activeSites.length,
+        owed,
       });
       setHighlights({
         topIncomeSiteName: siteNameById.get(topIncomeSiteId) ?? "-",
@@ -139,7 +159,7 @@ export const HomeScreen: React.FC = () => {
       });
       setTodayAttendance({
         present: dailySummary.present,
-        absent: dailySummary.absent,
+        absent: Math.max(0, activeWorkers.length - dailySummary.present),
       });
     } finally {
       setIsLoading(false);
@@ -154,16 +174,12 @@ export const HomeScreen: React.FC = () => {
     }
   }, [loadDashboardData]);
 
-  React.useEffect(() => {
-    loadDashboardData().catch((error) => {
-      console.error("Failed to load dashboard", error);
-      showError("Could not load dashboard.");
-    });
-  }, [loadDashboardData]);
   useFocusEffect(
     React.useCallback(() => {
+      setHasError(false);
       loadDashboardData().catch((error) => {
         console.error("Failed to refresh dashboard", error);
+        setHasError(true);
         showError("Could not refresh dashboard.");
       });
     }, [loadDashboardData]),
@@ -171,20 +187,50 @@ export const HomeScreen: React.FC = () => {
 
   const netAmount =
     summary.totalIncome - summary.totalExpenses - summary.totalWorkerPayments;
-  const hour: number = new Date().getHours();
-  const greetingText: string =
-    hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  const todayLabel: string = formatDisplayDate(
-    format(new Date(), "yyyy-MM-dd"),
+  const todayIso = format(new Date(), "yyyy-MM-dd");
+  const { present, absent } = todayAttendance;
+  const goAttendance = () => navigation.navigate(ROOT_TAB_ROUTES.attendance);
+  const header = (
+    <ScreenHeader
+      title="Home"
+      subtitle={formatDateLong(todayIso)}
+      actions={[
+        {
+          icon: "insights",
+          accessibilityLabel: "Insights",
+          onPress: () =>
+            navigation.navigate(ROOT_TAB_ROUTES.moreStack, { screen: "Insights" }),
+        },
+      ]}
+    />
   );
-  if (isLoading) {
+  const gap = { marginTop: theme.spacing.lg };
+
+  if (isLoading || hasError) {
     return (
       <AppScreen>
+        {header}
         <AppContentContainer>
-          <AppHeader title="Dashboard" subtitle={todayLabel} />
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={theme.colors.primary} />
-          </View>
+          {hasError ? (
+            <ErrorState
+              message="Could not load your dashboard."
+              onRetry={() => {
+                setHasError(false);
+                setIsLoading(true);
+                loadDashboardData().catch((error) => {
+                  console.error(error);
+                  setHasError(true);
+                });
+              }}
+            />
+          ) : (
+            <View style={{ rowGap: theme.spacing.md }}>
+              <Skeleton width="60%" height={44} />
+              <SkeletonCard />
+              <SkeletonCard />
+              <SkeletonCard />
+            </View>
+          )}
         </AppContentContainer>
       </AppScreen>
     );
@@ -206,253 +252,101 @@ export const HomeScreen: React.FC = () => {
         />
       }
     >
+      {header}
       <AppContentContainer>
-        <AppHeader title="Dashboard" subtitle={todayLabel} />
-        <AppSectionCard>
-          <AppText variant="subtitle" weight="semibold">
-            {greetingText}
-          </AppText>
-          <AppText
-            variant="caption"
-            tone="secondary"
-            style={styles.sectionHint}
-          >
-            Here is your business snapshot for today.
-          </AppText>
-        </AppSectionCard>
-        <AppSectionCard title="Today attendance">
-          <View style={styles.tileGrid}>
-            <StatTile
-              label="Present"
-              value={String(todayAttendance.present)}
-              icon="attendance"
-              tint={theme.colors.success}
-              style={styles.halfTile}
-            />
-            <StatTile
-              label="Absent"
-              value={String(todayAttendance.absent)}
-              icon="workers"
-              tint={theme.colors.error}
-              style={styles.halfTile}
-            />
-          </View>
-        </AppSectionCard>
-        <AppSectionCard title="Monthly financials">
-          <MonthSelector month={selectedMonth} onChange={setSelectedMonth} />
-          <View style={styles.tileGrid}>
-            <StatTile
-              label="Income"
-              value={`Rs ${summary.totalIncome}`}
-              icon="money"
-              tint={theme.colors.success}
-              style={styles.halfTile}
-            />
-            <StatTile
-              label="Expenses"
-              value={`Rs ${summary.totalExpenses}`}
-              icon="money"
-              tint={theme.colors.error}
-              style={styles.halfTile}
-            />
-            <StatTile
-              label="Labor paid"
-              value={`Rs ${summary.totalWorkerPayments}`}
-              icon="workers"
-              tint={theme.colors.warning}
-              style={styles.halfTile}
-            />
-            <StatTile
-              label="Net"
-              value={`Rs ${netAmount}`}
-              icon="insights"
-              tint={netAmount >= 0 ? theme.colors.primary : theme.colors.error}
-              style={styles.halfTile}
-            />
-          </View>
-          <View style={styles.singleTile}>
-            <StatTile
-              label="Active sites"
-              value={String(summary.activeSites)}
-              icon="sites"
-            />
-          </View>
-        </AppSectionCard>
-        <AppSectionCard title="Monthly highlights">
-          <View style={styles.highlightItem}>
-            <View style={styles.highlightItemLeft}>
-              <View
-                style={[
-                  styles.highlightIconWrap,
-                  { backgroundColor: `${theme.colors.success}1A` },
-                ]}
-              >
-                <AppIcon name="money" size={16} color={theme.colors.success} />
-              </View>
-              <View style={styles.highlightMeta}>
-                <AppText variant="caption" tone="secondary">
-                  Top income site
-                </AppText>
-                <AppText variant="body" weight="semibold">
-                  {highlights.topIncomeSiteName}
-                </AppText>
-              </View>
-            </View>
-            <View
-              style={[
-                styles.highlightValuePill,
-                {
-                  borderColor: `${theme.colors.success}55`,
-                  backgroundColor: `${theme.colors.success}14`,
-                },
-              ]}
-            >
-              <AppText
-                variant="caption"
-                weight="semibold"
-                style={{ color: theme.colors.success }}
-              >
-                Rs {highlights.topIncomeAmount}
+        <PeriodPicker mode="month" month={selectedMonth} onChange={setSelectedMonth} />
+        <SummaryCard
+          variant="hero"
+          label="Net this month"
+          value={formatMoney(netAmount)}
+          tone={netAmount >= 0 ? "success" : "error"}
+          stats={[
+            { label: "Income", value: formatMoney(summary.totalIncome) },
+            { label: "Expenses", value: formatMoney(summary.totalExpenses) },
+            { label: "Labor paid", value: formatMoney(summary.totalWorkerPayments) },
+          ]}
+          style={{ marginTop: theme.spacing.sm }}
+        />
+        {netAmount < 0 ? (
+          <StatusPill label="Loss this month" tone="error" style={{ marginTop: theme.spacing.sm, alignSelf: "flex-start" }} />
+        ) : null}
+
+        <SectionHeader title="Today" style={gap} />
+        <AppCard style={{ rowGap: theme.spacing.md }}>
+          {present === 0 ? (
+            <AppText variant="title" weight="semibold">
+              Not marked yet
+            </AppText>
+          ) : (
+            <View style={{ rowGap: theme.spacing.xs }}>
+              <AppText variant="title" weight="semibold" tone="success">
+                {present} present
               </AppText>
-            </View>
-          </View>
-          <AppInsetDivider inset={0} />
-          <View style={styles.highlightItem}>
-            <View style={styles.highlightItemLeft}>
-              <View
-                style={[
-                  styles.highlightIconWrap,
-                  { backgroundColor: `${theme.colors.error}1A` },
-                ]}
-              >
-                <AppIcon name="money" size={16} color={theme.colors.error} />
-              </View>
-              <View style={styles.highlightMeta}>
-                <AppText variant="caption" tone="secondary">
-                  Top expense site
+              {absent > 0 ? (
+                <AppText variant="body" tone="secondary">
+                  {absent} not marked / absent
                 </AppText>
-                <AppText variant="body" weight="semibold">
-                  {highlights.topExpenseSiteName}
-                </AppText>
-              </View>
+              ) : null}
             </View>
-            <View
-              style={[
-                styles.highlightValuePill,
-                {
-                  borderColor: `${theme.colors.error}55`,
-                  backgroundColor: `${theme.colors.error}14`,
-                },
-              ]}
+          )}
+          <AppButton
+            title="Mark attendance"
+            size="lg"
+            fullWidth
+            onPress={goAttendance}
+            iconLeft={<AppIcon name="attendance" size={20} color={theme.colors.onPrimary} />}
+          />
+        </AppCard>
+
+        {summary.owed > 0 ? (
+          <>
+            <SectionHeader title="Owed to workers" style={gap} />
+            <AppCard
+              style={{
+                backgroundColor: theme.tones.warning.bg,
+                borderColor: theme.tones.warning.border,
+              }}
             >
-              <AppText
-                variant="caption"
-                weight="semibold"
-                style={{ color: theme.colors.error }}
-              >
-                Rs {highlights.topExpenseAmount}
+              <AppText variant="display" weight="semibold" style={{ color: theme.tones.warning.fg }}>
+                {formatMoney(summary.owed)}
               </AppText>
-            </View>
-          </View>
-          <AppInsetDivider inset={0} />
-          <View style={styles.highlightItem}>
-            <View style={styles.highlightItemLeft}>
-              <View
-                style={[
-                  styles.highlightIconWrap,
-                  { backgroundColor: `${theme.colors.warning}1A` },
-                ]}
-              >
-                <AppIcon
-                  name="workers"
-                  size={16}
-                  color={theme.colors.warning}
-                />
-              </View>
-              <View style={styles.highlightMeta}>
-                <AppText variant="caption" tone="secondary">
-                  Latest worker payment
-                </AppText>
-                <AppText variant="body" weight="semibold">
-                  {highlights.latestPaymentDate
-                    ? formatDisplayDate(highlights.latestPaymentDate)
-                    : "No payment this month"}
-                </AppText>
-              </View>
-            </View>
-            <View
-              style={[
-                styles.highlightValuePill,
-                {
-                  borderColor: `${theme.colors.warning}55`,
-                  backgroundColor: `${theme.colors.warning}14`,
-                },
-              ]}
-            >
-              <AppText
-                variant="caption"
-                weight="semibold"
-                style={{ color: theme.colors.warning }}
-              >
-                {highlights.latestPaymentDate
-                  ? `Rs ${highlights.latestPaymentAmount}`
-                  : "No amount"}
+              <AppText variant="caption" style={{ color: theme.tones.warning.fg }}>
+                Earned minus paid, this month
               </AppText>
-            </View>
-          </View>
-        </AppSectionCard>
+            </AppCard>
+          </>
+        ) : null}
+
+        <AppText variant="body" tone="secondary" style={gap}>
+          {summary.activeSites} active {summary.activeSites === 1 ? "site" : "sites"}
+        </AppText>
+
+        <SectionHeader title="Highlights" style={{ marginTop: theme.spacing.sm }} />
+        <AppCard style={{ paddingHorizontal: 0, paddingVertical: theme.spacing.xs, overflow: "hidden" }}>
+          <ListItem
+            title="Top income site"
+            subtitle={highlights.topIncomeSiteName}
+            value={formatMoney(highlights.topIncomeAmount)}
+            valueTone="success"
+          />
+          <ListItem
+            title="Top expense site"
+            subtitle={highlights.topExpenseSiteName}
+            value={formatMoney(highlights.topExpenseAmount)}
+            valueTone="error"
+          />
+          <ListItem
+            title="Latest worker payment"
+            subtitle={
+              highlights.latestPaymentDate
+                ? formatDateLong(highlights.latestPaymentDate)
+                : "No payment this month"
+            }
+            value={highlights.latestPaymentDate ? formatMoney(highlights.latestPaymentAmount) : undefined}
+            valueTone="warning"
+          />
+        </AppCard>
       </AppContentContainer>
     </AppScreen>
   );
 };
-
-const styles = StyleSheet.create({
-  sectionHint: {
-    marginTop: 4,
-  },
-  tileGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  halfTile: {
-    width: "48%",
-  },
-  singleTile: {
-    marginTop: 8,
-  },
-  highlightItem: {
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  highlightItemLeft: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  highlightIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  highlightMeta: {
-    flex: 1,
-  },
-  highlightValuePill: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingVertical: 5,
-    paddingHorizontal: 9,
-  },
-  loadingWrap: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

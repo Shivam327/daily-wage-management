@@ -1,15 +1,16 @@
 import {
   AppContentContainer,
-  AppHeader,
   AppScreen,
-  AppSectionCard,
+  AppCard,
+  ScreenHeader,
+  SectionHeader,
   AppText,
 } from "@/components";
 import { useAppTheme } from "@/theme";
 import { Ionicons } from "@expo/vector-icons";
-import { StackScreenProps } from "@react-navigation/stack";
+import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 type MoreStackParamList = {
   MoreHome: undefined;
@@ -29,19 +30,8 @@ export const AboutScreen: React.FC<Props> = ({ navigation }) => {
 
   return (
     <AppScreen scroll>
+      <ScreenHeader title="About" onBack={() => navigation.goBack()} />
       <AppContentContainer>
-        <AppHeader
-          title="About"
-          leftElement={
-            <TouchableOpacity onPress={() => navigation.goBack()}>
-              <Ionicons
-                name="chevron-back"
-                size={22}
-                color={theme.colors.textPrimary}
-              />
-            </TouchableOpacity>
-          }
-        />
 
         {/* Top Header Section */}
         <View style={styles.headerSection}>
@@ -67,16 +57,18 @@ export const AboutScreen: React.FC<Props> = ({ navigation }) => {
         </View>
 
         {/* About Section */}
-        <AppSectionCard title="About">
+        <SectionHeader title="About" />
+        <AppCard>
           <AppText variant="body" tone="secondary" style={styles.description}>
             This app helps electrical contractors manage projects, worker
             attendance, site income, site expenses, and worker payments in one
             place. Built for simplicity, accuracy, and speed.
           </AppText>
-        </AppSectionCard>
+        </AppCard>
 
         {/* Developer Section */}
-        <AppSectionCard title="Developer">
+        <SectionHeader title="Developer" />
+        <AppCard>
           <AppText
             variant="body"
             tone="primary"
@@ -95,10 +87,11 @@ export const AboutScreen: React.FC<Props> = ({ navigation }) => {
           <AppText variant="caption" tone="secondary" style={styles.techNote}>
             Built with React Native + Expo
           </AppText>
-        </AppSectionCard>
+        </AppCard>
 
         {/* Version Information Section */}
-        <AppSectionCard title="App Info">
+        <SectionHeader title="App Info" />
+        <AppCard>
           <AppText variant="body" tone="secondary" style={styles.infoRow}>
             Version: {appVersion}
           </AppText>
@@ -108,10 +101,11 @@ export const AboutScreen: React.FC<Props> = ({ navigation }) => {
           <AppText variant="caption" tone="secondary" style={styles.dataPolicy}>
             Your data stays on your device. Backup/restore available.
           </AppText>
-        </AppSectionCard>
+        </AppCard>
 
         {/* Technologies Section */}
-        <AppSectionCard title="Technologies">
+        <SectionHeader title="Technologies" />
+        <AppCard>
           <View style={styles.techList}>
             <AppText variant="body" tone="secondary" style={styles.techItem}>
               • React Native + Expo
@@ -129,7 +123,7 @@ export const AboutScreen: React.FC<Props> = ({ navigation }) => {
               • Zustand
             </AppText>
           </View>
-        </AppSectionCard>
+        </AppCard>
       </AppContentContainer>
     </AppScreen>
   );

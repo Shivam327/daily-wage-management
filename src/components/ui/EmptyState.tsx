@@ -11,78 +11,75 @@ export interface EmptyStateProps {
   iconName?: AppIconName;
   actionLabel?: string;
   onActionPress?: () => void;
+  // "no-data": first-run, CTA is a primary button. "no-results": filtered to nothing, CTA is a quiet "Clear filters".
+  variant?: "no-data" | "no-results";
+  onClearFilters?: () => void;
 }
 
-/**
- * Shared empty state component for consistent empty states across the app
- * Displays a centered message with optional icon and action button
- */
 export const EmptyState: React.FC<EmptyStateProps> = ({
   title,
   message,
   iconName,
   actionLabel,
   onActionPress,
+  variant = "no-data",
+  onClearFilters,
 }) => {
   const { theme } = useAppTheme();
-
+  const isResults = variant === "no-results";
+  const icon = iconName ?? (isResults ? "search" : undefined);
+  const label = isResults && onClearFilters ? "Clear filters" : actionLabel;
+  const onPress = isResults && onClearFilters ? onClearFilters : onActionPress;
   return (
-    <View style={styles.container}>
-      {iconName && (
-        <View style={styles.iconContainer}>
-          <AppIcon
-            name={iconName}
-            size={48}
-            color={theme.colors.textSecondary}
-          />
+    <View
+      style={[
+        styles.container,
+        { paddingVertical: theme.spacing.xxxl, paddingHorizontal: theme.spacing.xl },
+      ]}
+    >
+      {icon ? (
+        <View
+          style={[
+            styles.iconCircle,
+            { backgroundColor: theme.tones.primary.bg, marginBottom: theme.spacing.lg },
+          ]}
+        >
+          <AppIcon name={icon} size={32} color={theme.tones.primary.fg} />
         </View>
-      )}
-      <AppText
-        variant="body"
-        tone="primary"
-        weight="semibold"
-        style={styles.title}
-      >
+      ) : null}
+      <AppText variant="title" weight="semibold" style={styles.text}>
         {title}
       </AppText>
-      {message && (
-        <AppText variant="caption" tone="secondary" style={styles.message}>
+      {message ? (
+        <AppText
+          variant="body"
+          tone="secondary"
+          style={[styles.text, { marginTop: theme.spacing.xs }]}
+        >
           {message}
         </AppText>
-      )}
-      {actionLabel && onActionPress && (
+      ) : null}
+      {label && onPress ? (
         <AppButton
-          title={actionLabel}
-          variant="ghost"
+          title={label}
+          variant={isResults ? "secondary" : "primary"}
           size="md"
-          onPress={onActionPress}
-          style={styles.actionButton}
+          onPress={onPress}
+          style={{ marginTop: theme.spacing.lg, alignSelf: "center" }}
         />
-      )}
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
+  container: { alignItems: "center", justifyContent: "center" },
+  iconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 48,
-    paddingHorizontal: 24,
   },
-  iconContainer: {
-    marginBottom: 16,
-  },
-  title: {
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  message: {
-    marginBottom: 24,
-    textAlign: "center",
-  },
-  actionButton: {
-    marginTop: 8,
-    alignSelf: "center",
-  },
+  text: { textAlign: "center" },
 });
