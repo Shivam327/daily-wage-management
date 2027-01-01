@@ -10,15 +10,19 @@ Expo SDK 58, React Native 0.88 (New Architecture), TypeScript.
 - **Sites**: per-site income, expenses and labour cost with profit/loss. Contract amount optional. Custom site types.
 - **Attendance**: mark who was present at which site on a day. Present at a second site the same day shows a warning.
 - **Money**: record income, expenses and worker payments (mode and type). Send a WhatsApp statement or payment note.
-- **Insights**: last N months of income and expenses (empty months show 0), top workers, top sites.
+- **Home**: month net (income - expenses - worker payments), quick add (Payment in, Add expense, Pay worker), Needs attention (draft bills, stale unpaid bills), today's attendance, Clients owe you, all-time Owed to workers.
+- **Insights**: last N months of income and expenses (empty months show 0), net after wages, top workers, top sites.
 - **Export**: CSV. Cells starting with `=`, `+`, `-` or `@` are prefixed with `'` so spreadsheets do not run them.
 - **Backup / restore**: JSON backup shared from cache, then deleted. Restore validates the whole file first, then runs in one transaction, so a bad file leaves existing data untouched. Bills, areas, items, catalogue, templates and business details are included (PDFs are not stored, they are regenerated). Settings, owner name and PIN are not in the backup.
-- **Billing**: labour bills for a site, either by **points** (fixed rate per point) or **running feet**. Rates are set per bill. Bills have areas (an area can repeat N times), sub-groups, extra-work lines and reusable templates. See [Billing](#billing).
+- **Billing**: labour bills for a site, either by **points** (fixed rate per point) or **running feet**. Rates are set per bill. Bills have sections (called areas in the code; a section can repeat N times), sub-groups, extra-work lines and reusable templates. See [Billing](#billing).
+- **Reminders**: local notifications only (no server). A daily attendance reminder (time picker; skipped for a day once attendance is marked) and a weekly payday reminder (18:00, chosen weekday). Text is fixed and shows no amounts. Settings > Reminders. Attendance reminders are scheduled as a rolling 14-day window, rebuilt on app start and after attendance is saved (`ReminderService`).
+- **Home-screen widget (Android)**: resizable money summary (Net this month, Clients owe you, Owed to workers) with Mark attendance and Payment in buttons. Amounts show as "Locked" while the PIN lock is on. Refreshes every 30 minutes and when the app goes to the background. Built with `react-native-android-widget` (`src/widget`, numbers from `SummaryService`); it needs a native build, not Expo Go.
+- **Deep links**: scheme `contractorflow://` (`home`, `home?quickAdd=income|expense|pay`, `attendance`, `bills`). Used by reminders and the widget; a link opened while the PIN screen shows lands on Home after unlock.
 - **PIN lock**: optional 4-6 digit PIN, salted SHA-256 (`expo-crypto`). After 5 wrong tries the app locks with a growing delay (30 s base, 2 h cap). Guards casual access only; not strong against someone who copies the database file.
 
 ## Screen map
 
-Bottom tabs (custom `AppTabBar`), each stack is native-stack:
+Bottom tabs (custom `AppTabBar`, active-tab pill; hidden in bill detail and the bill editor), each stack is native-stack:
 
 | Tab | Screens |
 | --- | --- |
@@ -114,6 +118,8 @@ npm run lint             # expo lint
 ```
 
 Android emulator or USB device cannot reach Metro: run `adb reverse tcp:8081 tcp:8081`.
+
+Expo Go is fine for most screens. Widget, notification icon, app icon and splash only show in a native build; reminders work in Expo Go but the deep-link scheme differs there (`exp://...`).
 
 ## Build
 
