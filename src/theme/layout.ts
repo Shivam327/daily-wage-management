@@ -2,7 +2,7 @@ import { StyleSheet } from "react-native";
 import { Theme } from "./theme";
 
 // Content height of the bottom tab bar (the safe-area bottom inset is added on top). Single source of truth.
-export const TAB_BAR_HEIGHT = 56;
+export const TAB_BAR_HEIGHT = 64;
 
 export const createLayout = (theme: Theme) =>
   StyleSheet.create({

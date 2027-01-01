@@ -1,11 +1,13 @@
 import {
   AccountStatementModal,
+  ActionSheet,
   AppButton,
   AppCard,
   AppIcon,
   AppScreen,
   AppText,
   Avatar,
+  Chip,
   ChipGroup,
   ConfirmModal,
   EmptyState,
@@ -14,7 +16,6 @@ import {
   FilterBar,
   FilterBottomSheet,
   ListItem,
-  NewBillFab,
   PeriodPicker,
   ProgressBar,
   ScreenHeader,
@@ -25,7 +26,6 @@ import {
   SkeletonRow,
   SiteExpenseModal,
   SiteFormModal,
-  SiteBillsTab,
   SiteIncomeModal,
   SortOptionList,
   StatusPill,
@@ -59,9 +59,11 @@ import { SiteSummaryBuilder } from "@/services";
 import {
   filterSortRows,
   getMonthRange,
+  applyCustomRange,
   getStatementPeriod,
-  type StatementScope,
+  type StatementPeriod,
 } from "@/utils/statement";
+import { RowIcon } from "@/screens/Settings/RowGroup";
 import { useAppTheme } from "@/theme";
 import {
   buildSiteExpenseStatement,
@@ -70,6 +72,8 @@ import {
   openWhatsAppWithMessage,
 } from "@/utils/whatsapp";
 import { formatMoney } from "@/utils/formatters";
+import { NewBillFab, payableBillOptions, SiteBillsTab } from "@/components/domain/bills/SiteBillsTab";
+import { BillService } from "@/services/BillService";
 import { formatMonthLabel, getCurrentMonth } from "@/utils/date";
 import type { ToneName } from "@/theme/theme";
 import { useFocusEffect } from "@react-navigation/native";
@@ -77,7 +81,6 @@ import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/na
 import { format, parseISO } from "date-fns";
 import React, { useMemo, useState } from "react";
 import {
-  Alert,
   Linking,
   Pressable,
   RefreshControl,
@@ -157,7 +160,8 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
   const [siteTypes, setSiteTypes] = useState<SiteType[]>([]);
   const [allIncomeRows, setAllIncomeRows] = useState<SiteIncome[]>([]);
   const [incomeRows, setIncomeRows] = useState<SiteIncome[]>([]);
-  const [payableBills, setPayableBills] = useState<{ key: string; label: string }[]>([]);
+  const [payableBills, setPayableBills] = useState<{ key: string; label: string; number: string }[]>([]);
+  const [defaultBillId, setDefaultBillId] = useState<string | null>(null);
   const [expenseRows, setExpenseRows] = useState<SiteExpense[]>([]);
   const [workerPayments, setWorkerPayments] = useState<
     WorkerPaymentWithWorker[]
@@ -194,6 +198,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
   const [isTransactionDetailsVisible, setIsTransactionDetailsVisible] =
     useState<boolean>(false);
   const [isStatementModalVisible, setIsStatementModalVisible] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [isFilterSheetVisible, setIsFilterSheetVisible] = useState<boolean>(false);
   const [isDeletingTransaction, setIsDeletingTransaction] =
     useState<boolean>(false);
@@ -244,11 +249,12 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
       if (requestId !== loadRequestRef.current) {
         return; // a newer month load superseded this one
       }
-      setPayableBills(
-        siteBills
-          .filter((b) => b.docType === "bill" && b.status !== "draft")
-          .map((b) => ({ key: b.id, label: b.billNumber })),
-      );
+      const payable = await payableBillOptions(siteBills);
+      if (requestId !== loadRequestRef.current) {
+        return;
+      }
+      setPayableBills(payable.options);
+      setDefaultBillId(payable.defaultBillId);
       setSite(loadedSite);
       setSiteTypes(loadedSiteTypes);
       setAllIncomeRows(allIncome);
@@ -365,7 +371,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
 
   // A tied bill shows up in the note ("Payment for B-2026-002"), same as payments recorded from the bill.
   const incomeNote = (p: IncomePayload): string | null => {
-    const bill = payableBills.find((b) => b.key === p.billId)?.label;
+    const bill = payableBills.find((b) => b.key === p.billId)?.number;
     return [bill && `Payment for ${bill}`, p.description].filter(Boolean).join(" · ") || null;
   };
 
@@ -401,6 +407,10 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
         showSuccess("Income added.");
       }
       await loadSiteData();
+      if (payload.billId) {
+        const { due } = await BillService.getBillSummary(payload.billId);
+        if (due < 0) showError("Payment is more than the balance due");
+      }
     } catch (error) {
       console.error(error);
       showError(
@@ -584,11 +594,12 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
     await Linking.openURL(phoneUrl);
   };
   const buildStatementMessage = React.useCallback(
-    async (scope: StatementScope): Promise<string> => {
+    async (statementPeriod: StatementPeriod): Promise<string> => {
       if (!site) {
         return "Could not load statement.";
       }
-      const { targetMonth, period } = getStatementPeriod(scope, selectedMonth);
+      const { scope } = statementPeriod;
+      const { targetMonth, period } = getStatementPeriod(statementPeriod, selectedMonth);
       if (activeFinancialTab === "income") {
         const rows =
           scope === "current"
@@ -602,7 +613,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
         return buildSiteIncomeStatement({
           siteName: site.name,
           period,
-          rows,
+          rows: applyCustomRange(rows, statementPeriod),
         });
       }
       if (activeFinancialTab === "expenses") {
@@ -618,7 +629,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
         return buildSiteExpenseStatement({
           siteName: site.name,
           period,
-          rows,
+          rows: applyCustomRange(rows, statementPeriod),
         });
       }
       const rows =
@@ -633,7 +644,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
       return buildSitePaymentStatement({
         siteName: site.name,
         period,
-        rows,
+        rows: applyCustomRange(rows, statementPeriod),
       });
     },
     [
@@ -678,12 +689,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
       showError("Could not open phone app.");
     });
   };
-  const handleOverflow = (): void => {
-    Alert.alert("Site options", undefined, [
-      { text: "Send statement", onPress: () => setIsStatementModalVisible(true) },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  };
+  const handleOverflow = (): void => setMenuOpen(true);
 
   if (isLoading) {
     return (
@@ -748,7 +754,14 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
         onClearFilters={handleResetFinancialFilters}
       />
     );
-  const rowGap = { height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border };
+  const card = (tone: "success" | "error" | "warning" | "neutral") => ({
+    borderWidth: 1.5,
+    borderRadius: theme.radius.lg,
+    borderColor: theme.tones[tone].border,
+    overflow: "hidden" as const,
+    marginHorizontal: theme.spacing.lg,
+    marginBottom: theme.spacing.sm,
+  });
 
   return (
     <AppScreen>
@@ -809,27 +822,16 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
             </AppCard>
           ) : null}
           <View style={{ rowGap: theme.spacing.xs }}>
-            <View style={[styles.infoRow, { columnGap: theme.spacing.md }]}>
-              <StatusPill
-                label={getSiteStatusLabel(site.status)}
-                tone={getSiteStatusTone(site.status)}
-                dot
-              />
-              <Pressable
-                style={styles.clientPress}
-                disabled={!site.clientPhone}
-                onPress={handleCall}
-                accessibilityRole={site.clientPhone ? "button" : undefined}
+            <AppCard style={{ paddingHorizontal: 0, paddingVertical: 0, overflow: "hidden" }}>
+              <ListItem
+                leading={<RowIcon name={site.clientPhone ? "phone" : "workers"} />}
+                title={site.clientName}
+                subtitle={site.clientPhone ? `Client · ${site.clientPhone}` : "Client"}
+                status={{ label: getSiteStatusLabel(site.status), tone: getSiteStatusTone(site.status) }}
+                onPress={site.clientPhone ? handleCall : undefined}
                 accessibilityLabel={`Client: ${site.clientName}${site.clientPhone ? ", tap to call" : ""}`}
-              >
-                <AppText variant="caption" tone={site.clientPhone ? "link" : "secondary"} numberOfLines={1}>
-                  {`Client: ${site.clientName}`}
-                </AppText>
-                {site.clientPhone ? (
-                  <AppIcon name="phone" size={14} color={theme.colors.primary} />
-                ) : null}
-              </Pressable>
-            </View>
+              />
+            </AppCard>
             {site.address ? (
               <AppText variant="caption" tone="secondary" numberOfLines={2}>
                 {site.address}
@@ -844,28 +846,35 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
             <PeriodPicker mode="month" month={selectedMonth} onChange={setSelectedMonth} />
           )}
         </View>
-        <ChipGroup
-          value={activeTab}
-          onChange={(key: string) => {
-            setActiveTab(key as SectionTab);
-            if (key === "income" || key === "expenses" || key === "payments") {
-              setActiveFinancialTab(key);
-            }
-          }}
-          chipAccessibilityRole="tab"
-          chipLabelPrefix="Section"
-          options={SECTION_OPTIONS}
-          containerStyle={{ marginTop: theme.spacing.md }}
-          style={{ paddingHorizontal: theme.spacing.lg }}
-        />
+        <View style={{ paddingHorizontal: theme.spacing.lg, marginTop: theme.spacing.md, rowGap: theme.spacing.sm }}>
+          {[SECTION_OPTIONS.slice(0, 3), SECTION_OPTIONS.slice(3)].map((tabs, rowIndex) => (
+            <View key={rowIndex} style={{ flexDirection: "row", columnGap: theme.spacing.sm }}>
+              {tabs.map((o) => (
+                <Chip
+                  key={o.key}
+                  label={o.label}
+                  selected={activeTab === o.key}
+                  accessibilityRole="tab"
+                  accessibilityLabel={`Section: ${o.label}`}
+                  style={{ flex: 1, justifyContent: "center" }}
+                  onPress={() => {
+                    setActiveTab(o.key);
+                    if (o.key === "income" || o.key === "expenses" || o.key === "payments") {
+                      setActiveFinancialTab(o.key);
+                    }
+                  }}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
         {isTransactionTab ? (
           <FilterBar
             style={{ marginTop: theme.spacing.md }}
             contentStyle={{ paddingHorizontal: theme.spacing.lg }}
             sortLabel={sortLabel}
-            onSortPress={() => setIsFilterSheetVisible(true)}
+            onPress={() => setIsFilterSheetVisible(true)}
             filterCount={activeFilterCount}
-            onFiltersPress={() => setIsFilterSheetVisible(true)}
           />
         ) : null}
         <View style={{ marginTop: theme.spacing.md }}>
@@ -883,10 +892,11 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
           ) : null}
           {activeTab === "income" &&
             (visibleIncomeRows.length > 0
-              ? visibleIncomeRows.map((row, index) => (
+              ? visibleIncomeRows.map((row) => (
                   <React.Fragment key={row.id}>
-                    {index > 0 ? <View style={rowGap} /> : null}
                     <ListItem
+                      style={card("success")}
+                      leading={<RowIcon name="income" tone="success" />}
                       title={row.description || "Income"}
                       subtitle={[rowDate(row.date), row.paymentMode, row.paymentType]
                         .filter(Boolean)
@@ -905,13 +915,15 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
                 ))}
           {activeTab === "expenses" &&
             (visibleExpenseRows.length > 0
-              ? visibleExpenseRows.map((row, index) => (
+              ? visibleExpenseRows.map((row) => (
                   <React.Fragment key={row.id}>
-                    {index > 0 ? <View style={rowGap} /> : null}
                     <ListItem
+                      style={card("error")}
+                      leading={<RowIcon name="expense" tone="error" />}
                       title={row.description || row.category || "Expense"}
                       subtitle={[rowDate(row.date), row.category].filter(Boolean).join(" · ")}
                       value={formatMoney(row.amount)}
+                      valueTone="error"
                       onPress={() => handleOpenTransactionDetails({ type: "expense", row })}
                     />
                   </React.Fragment>
@@ -924,16 +936,17 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
                 ))}
           {activeTab === "payments" &&
             (visibleWorkerPayments.length > 0
-              ? visibleWorkerPayments.map((row, index) => (
+              ? visibleWorkerPayments.map((row) => (
                   <React.Fragment key={row.id}>
-                    {index > 0 ? <View style={rowGap} /> : null}
                     <ListItem
                       title={row.workerName}
                       subtitle={[rowDate(row.date), row.paymentMode, row.paymentType, row.description]
                         .filter(Boolean)
                         .join(" · ")}
+                      style={card("warning")}
                       leading={<Avatar name={row.workerName} />}
                       value={formatMoney(row.amount)}
+                      valueTone="warning"
                       onPress={() => handleOpenTransactionDetails({ type: "payment", row })}
                     />
                   </React.Fragment>
@@ -946,11 +959,11 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
                 ))}
           {activeTab === "attendance" &&
             (attendanceByWorker.length > 0 ? (
-              attendanceByWorker.map((w, index) => (
+              attendanceByWorker.map((w) => (
                 <React.Fragment key={w.id}>
-                  {index > 0 ? <View style={rowGap} /> : null}
                   <ListItem
                     title={w.name}
+                    style={card("neutral")}
                     leading={<Avatar name={w.name} />}
                     subtitle={`${w.present} ${w.present === 1 ? "day" : "days"} present${
                       w.absent > 0 ? `, ${w.absent} absent` : ""
@@ -968,12 +981,12 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
             ))}
           {activeTab === "workers" &&
             (siteWorkers.length > 0 ? (
-              siteWorkers.map((worker, index) => (
+              siteWorkers.map((worker) => (
                 <React.Fragment key={worker.id}>
-                  {index > 0 ? <View style={rowGap} /> : null}
                   <ListItem
                     title={worker.name}
                     subtitle={worker.phone}
+                    style={card("neutral")}
                     leading={<Avatar name={worker.name} />}
                     value={`${formatMoney(worker.dailyWage)} / day`}
                   />
@@ -1029,6 +1042,7 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
             : null
         }
         billOptions={payableBills}
+        defaultBillId={defaultBillId}
         onSave={handleSaveIncome}
       />
       <SiteExpenseModal
@@ -1069,11 +1083,18 @@ export const SiteDetailScreen: React.FC<Props> = ({ route, navigation }) => {
         onCancel={() => setIsDeleteConfirmVisible(false)}
         variant="destructive"
       />
+      <ActionSheet
+        visible={menuOpen}
+        title="Site options"
+        onClose={() => setMenuOpen(false)}
+        options={[{ label: "Send statement", hint: "Income, expenses and payments for a period", onPress: () => setIsStatementModalVisible(true) }]}
+      />
       <AccountStatementModal
         visible={isStatementModalVisible}
         onClose={() => setIsStatementModalVisible(false)}
         defaultPhone={site.clientPhone ?? ""}
         recipientLabel="Client phone"
+        subjectName={site.name}
         currentMonth={selectedMonth}
         buildMessage={buildStatementMessage}
         onSendMessage={handleSendStatement}

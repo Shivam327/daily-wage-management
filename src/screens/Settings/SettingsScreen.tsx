@@ -1,8 +1,8 @@
 import {
+  ActionSheet,
   AppButton,
   AppContentContainer,
   AppScreen,
-  AppText,
   ConfirmModal,
   FormField,
   FormSheet,
@@ -18,17 +18,20 @@ import { BackupService, OwnerProfileService, PinLockService } from "@/services";
 import { useAppStore } from "@/store/appStore";
 import { useAppTheme } from "@/theme";
 import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
-import * as DocumentPicker from "expo-document-picker";
+import { File } from "expo-file-system";
+import { format } from "date-fns";
 import React from "react";
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   Switch,
   View,
 } from "react-native";
+import { ClearDataModal } from "./ClearDataModal";
+import { RemindersSection } from "./RemindersSection";
 import { RowGroup, RowIcon } from "./RowGroup";
+import { formatDateLong } from "@/utils/formatters";
 
 type MoreStackParamList = {
   MoreHome: undefined;
@@ -45,14 +48,17 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const { theme, setThemeName } = useAppTheme();
 
   const [ownerName, setOwnerName] = React.useState("");
+  const [savedName, setSavedName] = React.useState("");
+  const [lastBackupAt, setLastBackupAt] = React.useState<string | null>(null);
   const [savingName, setSavingName] = React.useState(false);
+  const [backupMenu, setBackupMenu] = React.useState(false);
   const [pinEnabled, setPinEnabled] = React.useState(false);
   const [pinInput, setPinInput] = React.useState("");
   const [confirmPinInput, setConfirmPinInput] = React.useState("");
   const [pinSheetOpen, setPinSheetOpen] = React.useState(false);
   const [pinError, setPinError] = React.useState<string | null>(null);
   const [restoreModalVisible, setRestoreModalVisible] = React.useState(false);
-  const [restoreFileUri, setRestoreFileUri] = React.useState<string | null>(
+  const [restoreFile, setRestoreFile] = React.useState<File | null>(
     null,
   );
   const [clearDataModalVisible, setClearDataModalVisible] =
@@ -65,6 +71,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
       try {
         const name = await OwnerProfileService.getOwnerName();
         setOwnerName(name ?? "");
+        setSavedName((name ?? "").trim());
+        setLastBackupAt(await BackupService.getLastBackupAt());
         const enabled = await PinLockService.isEnabled();
         setPinEnabled(enabled);
         const settings = await SettingsRepository.getSettings();
@@ -80,10 +88,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     loadData();
   }, [setThemeName]);
 
-  const onExportJsonBackup = async () => {
+  const onExportJsonBackup = async (mode: "share" | "save") => {
     try {
-      await BackupService.exportBackupToJsonFile();
-      showSuccess("Backup exported.");
+      const folder = await BackupService.exportBackupToJsonFile(mode);
+      setLastBackupAt(await BackupService.getLastBackupAt());
+      if (folder) showSuccess(`Backup saved to ${folder}.`);
+      else if (mode === "share") showSuccess("Backup exported.");
     } catch {
       showError("Could not export backup.");
     }
@@ -91,19 +101,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
   const onImportJsonBackup = async () => {
     try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: "application/json",
-        copyToCacheDirectory: true,
-      });
-
-      if (result.canceled || !result.assets?.length) {
-        return;
-      }
-
-      const asset = result.assets[0];
+      // expo-file-system's own picker: a File from expo-document-picker's cache copy is refused by File.text() ("Missing READ permission").
+      const result = await File.pickFileAsync({ mimeTypes: ["application/json"] });
+      if (result.canceled) return;
 
       setRestoreModalVisible(true);
-      setRestoreFileUri(asset.uri);
+      setRestoreFile(result.result);
     } catch {
       showError("Could not open backup file");
     }
@@ -123,6 +126,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     try {
       setSavingName(true);
       await OwnerProfileService.setOwnerName(ownerName);
+      setSavedName(ownerName.trim());
       showSuccess("Profile updated");
     } catch {
       showError("Could not save name");
@@ -208,9 +212,9 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               <AppButton
                 title="Save name"
                 onPress={onSaveName}
-                disabled={savingName}
-                size="lg"
-                fullWidth
+                disabled={savingName || ownerName.trim() === savedName}
+                loading={savingName}
+                style={styles.saveName}
               />
             </View>
           </RowGroup>
@@ -258,19 +262,25 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             ) : null}
           </RowGroup>
 
+          <RemindersSection />
+
           <RowGroup
             title="Backup"
             note="Restoring replaces everything on this phone with the backup file."
           >
             <ListItem
-              leading={<RowIcon name="export" />}
+              leading={<RowIcon name="backup" />}
               title="Back up my data"
-              subtitle="Save a copy as a file you can keep safe"
+              subtitle={
+                lastBackupAt
+                  ? `Last backed up ${formatDateLong(format(new Date(lastBackupAt), "yyyy-MM-dd"))}`
+                  : "Never backed up yet"
+              }
               chevron
-              onPress={onExportJsonBackup}
+              onPress={() => setBackupMenu(true)}
             />
             <ListItem
-              leading={<RowIcon name="import" />}
+              leading={<RowIcon name="restore" />}
               title="Restore from backup"
               subtitle="Load a backup file you saved earlier"
               chevron
@@ -280,6 +290,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
           <RowGroup title="About">
             <ListItem
+              leading={<RowIcon name="info" />}
               title="About this app"
               chevron
               onPress={() => navigation.navigate("About")}
@@ -288,18 +299,16 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
           <RowGroup
             title="Danger zone"
-            note="Deletes all workers, sites, attendance, incomes, expenses and payments on this phone. This cannot be undone."
+            note="Deletes all workers, sites, attendance, income, expenses, payments and bills on this phone. This cannot be undone."
           >
-            <Pressable
-              onPress={() => setClearDataModalVisible(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Clear all data"
-              style={[styles.dangerRow, { paddingHorizontal: theme.spacing.lg }]}
-            >
-              <AppText variant="body" weight="semibold" tone="error">
-                Clear all data
-              </AppText>
-            </Pressable>
+            <View style={{ padding: theme.spacing.md }}>
+              <AppButton
+                title="Clear all data"
+                variant="dangerOutline"
+                fullWidth
+                onPress={() => setClearDataModalVisible(true)}
+              />
+            </View>
           </RowGroup>
 
           <FormSheet
@@ -344,49 +353,52 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             confirmLabel="Restore"
             cancelLabel="Cancel"
             onConfirm={async () => {
-              if (restoreFileUri) {
+              if (restoreFile) {
                 try {
-                  await BackupService.importBackupFromJsonFile(restoreFileUri);
+                  await BackupService.importBackupFromJsonFile(restoreFile);
                   showSuccess("Backup restored.");
                   setRestoreModalVisible(false);
-                  setRestoreFileUri(null);
+                  setRestoreFile(null);
                 } catch {
                   showError("Could not restore backup.");
                   setRestoreModalVisible(false);
-                  setRestoreFileUri(null);
+                  setRestoreFile(null);
                 }
               }
             }}
             onCancel={() => {
               setRestoreModalVisible(false);
-              setRestoreFileUri(null);
+              setRestoreFile(null);
             }}
             variant="destructive"
           />
 
-          <ConfirmModal
+          <ActionSheet
+            visible={backupMenu}
+            title="Back up my data"
+            onClose={() => setBackupMenu(false)}
+            options={[
+              { label: "Save to device", hint: "Keep a copy in a folder you choose", onPress: () => void onExportJsonBackup("save") },
+              { label: "Share", hint: "Send it from another app", onPress: () => void onExportJsonBackup("share") },
+            ]}
+          />
+          <ClearDataModal
             visible={clearDataModalVisible}
-            title="Clear all data"
-            message="This will permanently delete all local business data, including workers, sites, attendance, incomes, expenses, and payments. This action cannot be undone. Are you absolutely sure?"
-            confirmLabel="Clear all data"
-            cancelLabel="Cancel"
+            onBackup={() => void onExportJsonBackup("save")}
+            onCancel={() => setClearDataModalVisible(false)}
             onConfirm={async () => {
               try {
                 await BackupRepository.clearAllData();
                 const { loadContractingData } = useAppStore.getState();
                 await loadContractingData();
                 showSuccess("All data cleared");
-                setClearDataModalVisible(false);
               } catch (e) {
                 console.error("Failed to clear data:", e);
                 showError("Could not clear data");
+              } finally {
                 setClearDataModalVisible(false);
               }
             }}
-            onCancel={() => {
-              setClearDataModalVisible(false);
-            }}
-            variant="destructive"
           />
         </AppContentContainer>
       </KeyboardAvoidingView>
@@ -396,5 +408,5 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   keyboardAvoiding: { flex: 1 },
-  dangerRow: { minHeight: 44, justifyContent: "center", alignItems: "center" },
+  saveName: { alignSelf: "flex-end" },
 });

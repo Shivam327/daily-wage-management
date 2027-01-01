@@ -1,6 +1,9 @@
 import {
+  ActionSheet,
+  AppIcon,
   AppScreen,
   AppText,
+  Avatar,
   BottomActionBar,
   ConfirmModal,
   ErrorState,
@@ -12,24 +15,26 @@ import {
   SiteIncomeModal,
   SkeletonCard,
   SkeletonRow,
-  StatusPill,
   SummaryCard,
 } from "@/components";
-import { CollapsibleAreaHeader } from "@/components/domain/bills/CollapsibleAreaHeader";
+import { CAPTION_TONE } from "@/components/domain/bills/SiteBillsTab";
+import { RowIcon } from "@/screens/Settings/RowGroup";
+import type { ToneName } from "@/theme/theme";
 import type { Site, SiteIncome } from "@/models";
 import { BillRepository, SiteRepository } from "@/repositories";
 import { BillService, type BillSummary } from "@/services/BillService";
-import { shareBillPdf } from "@/services/BillPdfService";
+import type { DeliverMode } from "@/services/FileSaveService";
+import { deliverBillPdf } from "@/services/BillPdfService";
 import { useAppTheme } from "@/theme";
 import type { BillDisplayStatus } from "@/utils/billMath";
-import { areaAmountEach, lineAmount, romanNumeral } from "@/utils/billMath";
+import { lineAmount, romanNumeral } from "@/utils/billMath";
 import { BusinessDetailsService, MEASURE_DEFAULTS, type BillLabels } from "@/services/BusinessDetailsService";
 import { formatBillMoney, formatDateLong, round2 } from "@/utils/formatters";
 import { buildBillMessage, openWhatsAppWithMessage } from "@/utils/whatsapp";
 import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React, { useState } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 type Props = StackScreenProps<
   { BillDetail: { billId: string }; BillEditor: { billId: string } },
@@ -38,7 +43,7 @@ type Props = StackScreenProps<
 
 const STATUS_PILL: Record<BillDisplayStatus, { label: string; tone: "neutral" | "primary" | "warning" | "success" }> = {
   draft: { label: "Draft", tone: "neutral" },
-  sent: { label: "Sent", tone: "primary" },
+  sent: { label: "Unpaid", tone: "primary" },
   part_paid: { label: "Part paid", tone: "warning" },
   paid: { label: "Paid", tone: "success" },
 };
@@ -52,7 +57,9 @@ export const BillDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+  const [shareMenu, setShareMenu] = useState(false);
   const [isPaymentVisible, setIsPaymentVisible] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [confirm, setConfirm] = useState<"send" | "delete" | "convert" | null>(null);
   const [linked, setLinked] = useState<{ id: string; number: string } | null>(null);
   const [isBusy, setIsBusy] = useState(false);
@@ -100,10 +107,11 @@ export const BillDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }, [load]),
   );
 
-  const handleShare = async (): Promise<void> => {
+  const handleShare = async (mode: DeliverMode): Promise<void> => {
     setIsSharing(true);
     try {
-      await shareBillPdf(billId);
+      const folder = await deliverBillPdf(billId, mode);
+      if (folder) showSuccess(`Saved to ${folder}.`);
     } catch (error) {
       console.error(error);
       showError("Could not create the PDF. Try again.");
@@ -220,23 +228,12 @@ export const BillDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       onBack={() => navigation.goBack()}
       actions={
         loaded
-          ? [{ icon: "export", accessibilityLabel: "Share PDF", onPress: () => void handleShare() }]
+          ? [{ icon: "export", accessibilityLabel: "Share PDF", onPress: () => setShareMenu(true) }]
           : undefined
       }
       onOverflowPress={
         loaded && summary
-          ? () =>
-              Alert.alert(summary.bill.billNumber, undefined, [
-                ...(isDraft ? [{ text: "Edit", onPress: edit }] : []),
-                { text: "Duplicate as new version", onPress: () => void handleDuplicate() },
-                ...(!isDraft && site?.clientPhone
-                  ? [{ text: "Send on WhatsApp", onPress: () => void handleWhatsApp() }]
-                  : []),
-                ...(isDraft
-                  ? [{ text: "Delete", style: "destructive" as const, onPress: () => setConfirm("delete") }]
-                  : []),
-                { text: "Cancel", style: "cancel" as const },
-              ])
+          ? () => setMenuOpen(true)
           : undefined
       }
     />
@@ -284,70 +281,71 @@ export const BillDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const openLinked = (): void => {
     if (linked) navigation.push("BillDetail", { billId: linked.id });
   };
-  const listCard = {
-    backgroundColor: theme.colors.surface1,
-    borderColor: theme.colors.border,
+  const outlined = (tone: ToneName) => ({
+    borderWidth: 1.5,
     borderRadius: theme.radius.lg,
-  };
-  const card = (rows: React.ReactNode[]): React.ReactElement => (
-    <View style={[styles.listCard, listCard]}>
-      {rows.map((row, index) => (
-        <View
-          key={index}
-          style={index < rows.length - 1 ? [styles.rowDivider, { borderBottomColor: theme.colors.border }] : undefined}
-        >
-          {row}
-        </View>
-      ))}
-    </View>
-  );
+    borderColor: theme.tones[tone].border,
+    overflow: "hidden" as const,
+    backgroundColor: theme.colors.surface1,
+  });
+  const divider = { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border };
+  const statusLabel = converted ? "Converted" : isQuote && status === "sent" ? "Sent" : pill.label;
+  const statusTone: ToneName = converted ? "success" : pill.tone;
+  const allCollapsed = collapsed.size >= areaTotals.length;
 
   return (
     <AppScreen>
       {header(bill.billNumber, true)}
-      <ScrollView contentContainerStyle={[padH, { paddingBottom: theme.spacing.xl, rowGap: theme.spacing.lg }]}>
+      <ScrollView contentContainerStyle={[padH, { paddingBottom: theme.spacing.xl, rowGap: theme.spacing.md }]}>
         <SummaryCard
           label={isQuote ? "Quotation total" : overpaid ? "Paid extra" : "Balance due"}
           value={formatBillMoney(isQuote ? total : Math.abs(due))}
           tone={isQuote ? "primary" : due > 0 ? "warning" : "success"}
           stats={[
-            { label: labels.measure1Label, value: String(points) },
-            { label: labels.measure2Label, value: String(feet) },
+            ...(points > 0 || feet === 0 ? [{ label: labels.measure1Label, value: String(points) }] : []),
+            ...(feet > 0 ? [{ label: labels.measure2Label, value: String(feet) }] : []),
             ...(isQuote ? [] : [{ label: "Total", value: formatBillMoney(total) }]),
           ]}
         />
-        <View style={{ rowGap: theme.spacing.xs }}>
-          <View style={[styles.infoRow, { columnGap: theme.spacing.sm }]}>
-            {isQuote ? <StatusPill label="Quotation" tone="primary" /> : null}
-            <StatusPill label={converted ? "Converted" : pill.label} tone={converted ? "success" : pill.tone} />
-            <AppText variant="caption" tone="secondary">
-              {formatDateLong(bill.billDate)}
-            </AppText>
-          </View>
-          <AppText weight="semibold">{site ? `${site.name} · ${site.clientName}` : "Site"}</AppText>
-          {bill.title ? <AppText>{bill.title}</AppText> : null}
+        <View style={outlined(statusTone)}>
+          <ListItem
+            leading={<Avatar name={isQuote ? "Q" : "B"} />}
+            title={bill.title || site?.name || "Site"}
+            subtitle={[bill.title ? site?.name : null, site?.clientName, formatDateLong(bill.billDate)].filter(Boolean).join(" · ")}
+            accessibilityLabel={`${docWord} ${bill.billNumber}, ${statusLabel}`}
+            value={
+              <AppText variant="caption" weight="semibold" tone={CAPTION_TONE[statusTone]}>
+                {statusLabel}
+              </AppText>
+            }
+          />
           {linked ? (
-            <AppText variant="caption" tone="primary" onPress={openLinked}>
-              {isQuote ? `Converted to ${linked.number}` : `From ${linked.number}`}
-            </AppText>
+            <View style={divider}>
+              <ListItem
+                leading={<RowIcon name="bill" />}
+                title={isQuote ? `Converted to ${linked.number}` : `From ${linked.number}`}
+                chevron
+                onPress={openLinked}
+              />
+            </View>
           ) : null}
           {bill.notes ? (
-            <AppText variant="caption" tone="secondary">
-              {bill.notes}
-            </AppText>
+            <View style={divider}>
+              <ListItem leading={<RowIcon name="info" />} title={bill.notes} />
+            </View>
           ) : null}
         </View>
-        {areaTotals.length >= 2 ? (
-          <AppText
-            variant="body"
-            tone="primary"
-            weight="semibold"
-            accessibilityRole="button"
-            style={{ alignSelf: "flex-end" }}
-            onPress={() => setCollapsed(collapsed.size < areaTotals.length ? new Set(areaTotals.map((r) => r.areaId)) : new Set())}
-          >
-            {collapsed.size < areaTotals.length ? "Collapse all" : "Expand all"}
-          </AppText>
+        {areaTotals.length > 0 ? (
+          <SectionHeader
+            title="Work"
+            actionLabel={areaTotals.length >= 2 ? (allCollapsed ? "Expand all" : "Collapse all") : undefined}
+            onActionPress={
+              areaTotals.length >= 2
+                ? () => setCollapsed(allCollapsed ? new Set() : new Set(areaTotals.map((r) => r.areaId)))
+                : undefined
+            }
+            style={{ marginBottom: -theme.spacing.sm }}
+          />
         ) : null}
         {areaTotals.map((row, index) => {
           // Unfilled template lines (qty/feet 0) stay hidden, like the PDF.
@@ -356,99 +354,121 @@ export const BillDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           );
           const isCollapsed = collapsed.has(row.areaId);
           return (
-            <View key={row.areaId}>
-              <CollapsibleAreaHeader
-                name={`${romanNumeral(index + 1)}. ${row.name}`}
-                summary={`x ${row.repeatCount} · ${labels.measure1Label} ${row.pointsTotal} · ${labels.measure2Label} ${row.feetTotal} · ${formatBillMoney(row.amountTotal)}`}
-                collapsed={isCollapsed}
-                onToggle={() =>
+            <View key={row.areaId} style={outlined("neutral")}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${romanNumeral(index + 1)}. ${row.name}, ${isCollapsed ? "collapsed" : "expanded"}`}
+                onPress={() =>
                   setCollapsed((c) => {
                     const n = new Set(c);
                     if (!n.delete(row.areaId)) n.add(row.areaId);
                     return n;
                   })
                 }
-              />
-              {isCollapsed ? null : card([
-                ...areaItems.map((item) => (
-                  <ListItem
-                    title={item.name}
-                    subtitle={`${item.kind === "foot" ? `${item.feet ?? 0} ${labels.measure2Unit}` : item.qty} × ${formatBillMoney(item.rate)}`}
-                    value={formatBillMoney(lineAmount(item))}
-                  />
-                )),
-                <ListItem
-                  title={`Total ${labels.measure1Label}${row.repeatCount > 1 ? ` (${row.pointsEach} × ${row.repeatCount})` : ""}`}
-                  subtitle={`${row.pointsTotal} ${labels.measure1Label}${row.feetTotal > 0 ? ` · ${row.feetTotal} ${labels.measure2Unit}` : ""}${row.repeatCount > 1 ? ` · ${formatBillMoney(areaAmountEach(items, row.areaId))} × ${row.repeatCount}` : ""}`}
-                  value={formatBillMoney(row.amountTotal)}
-                />,
-              ])}
+                style={[styles.areaHeader, { padding: theme.spacing.md, columnGap: theme.spacing.sm }]}
+              >
+                <View style={{ transform: [{ rotate: isCollapsed ? "0deg" : "90deg" }] }}>
+                  <AppIcon name="forward" size={16} color={theme.colors.textSecondary} />
+                </View>
+                <View style={styles.areaTitle}>
+                  <AppText variant="body" weight="semibold" numberOfLines={1}>
+                    {`${romanNumeral(index + 1)}. ${row.name}`}
+                  </AppText>
+                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                    {[
+                      row.repeatCount > 1 ? `x${row.repeatCount}` : null,
+                      `${row.pointsTotal} ${labels.measure1Label}`,
+                      row.feetTotal > 0 ? `${row.feetTotal} ${labels.measure2Unit}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </AppText>
+                </View>
+                <AppText variant="body" weight="semibold">
+                  {formatBillMoney(row.amountTotal)}
+                </AppText>
+              </Pressable>
+              {isCollapsed
+                ? null
+                : areaItems.map((item) => (
+                    <View key={item.id} style={divider}>
+                      <ListItem
+                        title={item.name}
+                        subtitle={`${item.kind === "foot" ? `${item.feet ?? 0} ${labels.measure2Unit}` : item.qty} × ${formatBillMoney(item.rate)}`}
+                        value={formatBillMoney(lineAmount(item))}
+                      />
+                    </View>
+                  ))}
             </View>
           );
         })}
-        {areaTotals.length > 0 ? (
-          <View>
-            <SectionHeader title={`${labels.measure1Label} summary`} />
-            {card([
-              ...areaTotals.map((row, index) => (
-                <ListItem
-                  title={`${romanNumeral(index + 1)}. ${row.name}`}
-                  subtitle={row.repeatCount > 1 ? `${row.pointsEach} × ${row.repeatCount}` : undefined}
-                  value={`${row.pointsTotal} · ${formatBillMoney(row.amountTotal)}`}
-                />
-              )),
-              <ListItem title={`Total ${labels.measure1Label}`} value={String(points)} />,
-              <ListItem title={`Total ${labels.measure2Label}`} value={`${feet} ${labels.measure2Unit}`} />,
-            ])}
+        {extras.length > 0 ? (
+          <View style={{ rowGap: theme.spacing.xs }}>
+            <SectionHeader title="Extra work" />
+            <View style={outlined("neutral")}>
+              {extras.map((item, index) => (
+                <View key={item.id} style={index > 0 ? divider : undefined}>
+                  <ListItem
+                    title={item.name}
+                    subtitle={item.noteText || undefined}
+                    value={item.amount > 0 ? formatBillMoney(item.amount) : undefined}
+                  />
+                </View>
+              ))}
+            </View>
           </View>
         ) : null}
-        {extras.length > 0 ? (
-          <View>
-            <SectionHeader title="Extra work" />
-            {card(
-              extras.map((item) => (
-                <ListItem
-                  title={item.name}
-                  subtitle={item.noteText || undefined}
-                  value={item.amount > 0 ? formatBillMoney(item.amount) : undefined}
-                />
-              )),
+        <View style={{ rowGap: theme.spacing.xs }}>
+          <SectionHeader title="Amount" />
+          <View style={outlined(isQuote ? "neutral" : due > 0 ? "warning" : "success")}>
+            <ListItem title="Labour total" value={formatBillMoney(labour)} />
+            {extraTotal > 0 ? (
+              <View style={divider}>
+                <ListItem title="Extra work" value={formatBillMoney(extraTotal)} />
+              </View>
+            ) : null}
+            <View style={divider}>
+              <ListItem title="Total" value={formatBillMoney(total)} />
+            </View>
+            {isQuote ? null : (
+              <>
+                <View style={divider}>
+                  <ListItem title="Paid" value={formatBillMoney(paid)} valueTone="success" />
+                </View>
+                <View style={divider}>
+                  <ListItem
+                    title={overpaid ? "Paid extra" : "Balance due"}
+                    value={formatBillMoney(Math.abs(due))}
+                    valueTone={due > 0 ? "warning" : "success"}
+                  />
+                </View>
+              </>
             )}
           </View>
-        ) : null}
-        <View>
-          <SectionHeader title="Amount" />
-          {card([
-            <ListItem title="Labour total" value={formatBillMoney(labour)} />,
-            ...(extraTotal > 0 ? [<ListItem title="Extra work" value={formatBillMoney(extraTotal)} />] : []),
-            <ListItem title="Total" value={formatBillMoney(total)} />,
-            ...(isQuote
-              ? []
-              : [
-                  <ListItem title="Paid" value={formatBillMoney(paid)} />,
-                  <ListItem title={overpaid ? "Paid extra" : "Balance due"} value={formatBillMoney(Math.abs(due))} />,
-                ]),
-          ])}
         </View>
         {isQuote ? null : (
-        <View>
-          <SectionHeader title="Payments" />
-          {payments.length > 0 ? (
-            card(
-              payments.map((payment) => (
-                <ListItem
-                  title={formatDateLong(payment.date)}
-                  subtitle={payment.paymentMode ?? undefined}
-                  value={formatBillMoney(payment.amount)}
-                />
-              )),
-            )
-          ) : (
-            <AppText variant="caption" tone="secondary">
-              No payments yet
-            </AppText>
-          )}
-        </View>
+          <View style={{ rowGap: theme.spacing.xs }}>
+            <SectionHeader title="Payments" />
+            {payments.length > 0 ? (
+              <View style={{ rowGap: theme.spacing.sm }}>
+                {payments.map((payment) => (
+                  <View key={payment.id} style={outlined("success")}>
+                    <ListItem
+                      leading={<RowIcon name="income" tone="success" />}
+                      title={formatDateLong(payment.date)}
+                      subtitle={payment.paymentMode ?? undefined}
+                      value={formatBillMoney(payment.amount)}
+                      valueTone="success"
+                    />
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={outlined("neutral")}>
+                <ListItem title="No payments yet" subtitle="Tap Record payment below when money comes in." />
+              </View>
+            )}
+          </View>
         )}
       </ScrollView>
       {isDraft ? (
@@ -463,9 +483,9 @@ export const BillDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         <BottomActionBar
           aboveTabBar
           primaryLabel={isQuote ? (converted ? (isSharing ? "Creating PDF..." : "Share PDF") : "Convert to bill") : "Record payment"}
-          onPrimaryPress={() => (isQuote ? (converted ? void handleShare() : setConfirm("convert")) : setIsPaymentVisible(true))}
+          onPrimaryPress={() => (isQuote ? (converted ? setShareMenu(true) : setConfirm("convert")) : setIsPaymentVisible(true))}
           secondaryLabel={converted ? undefined : isSharing ? "Creating PDF..." : "Share PDF"}
-          onSecondaryPress={converted ? undefined : () => void handleShare()}
+          onSecondaryPress={converted ? undefined : () => setShareMenu(true)}
         />
       )}
       <SiteIncomeModal
@@ -473,10 +493,32 @@ export const BillDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         onClose={() => setIsPaymentVisible(false)}
         onSave={handleSavePayment}
       />
+      <ActionSheet
+        visible={shareMenu}
+        title={`Share ${docWord.toLowerCase()} PDF`}
+        onClose={() => setShareMenu(false)}
+        options={[
+          { label: "Share", hint: "Send it from another app", onPress: () => void handleShare("share") },
+          { label: "Save to device", hint: "Keep a copy in a folder you choose", onPress: () => void handleShare("save") },
+        ]}
+      />
+      <ActionSheet
+        visible={menuOpen}
+        title={summary?.bill.billNumber ?? docWord}
+        onClose={() => setMenuOpen(false)}
+        options={[
+          ...(isDraft || !isQuote ? [{ label: "Edit", hint: "Change the work and amounts", onPress: edit }] : []),
+          { label: "Duplicate as new version", hint: `Copy this ${docWord.toLowerCase()} into a new draft`, onPress: () => void handleDuplicate() },
+          ...(!isDraft && site?.clientPhone
+            ? [{ label: "Send on WhatsApp", hint: "Message the client", onPress: () => void handleWhatsApp() }]
+            : []),
+          ...(isDraft ? [{ label: "Delete", hint: "Remove this draft for good", destructive: true, onPress: () => setConfirm("delete") }] : []),
+        ]}
+      />
       <ConfirmModal
         visible={confirm === "send"}
         title="Mark as sent?"
-        message="After sending, amounts are locked. Continue?"
+        message={isQuote ? "After sending, amounts are locked. Continue?" : "You can still add work later. Payments stay on this bill."}
         confirmLabel={isBusy ? "Sending..." : "Mark as sent"}
         cancelLabel="Cancel"
         onConfirm={() => void handleMarkSent()}
@@ -506,7 +548,6 @@ export const BillDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  listCard: { borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth },
-  infoRow: { flexDirection: "row", alignItems: "center" },
+  areaHeader: { flexDirection: "row", alignItems: "center" },
+  areaTitle: { flex: 1 },
 });

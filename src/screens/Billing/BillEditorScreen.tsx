@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 import {
+  ActionSheet,
   AppButton,
   AppIcon,
   AppScreen,
@@ -11,11 +12,13 @@ import {
   FormField,
   IconButton,
   ListItem,
+  SectionHeader,
   ScreenHeader,
   showError,
   showSuccess,
   SkeletonRow,
 } from "@/components";
+import { AddRow } from "@/components/domain/bills/AddRow";
 import { AreaNameSheet } from "@/components/domain/bills/AreaNameSheet";
 import { CataloguePickerSheet } from "@/components/domain/bills/CataloguePickerSheet";
 import { CollapsibleAreaHeader } from "@/components/domain/bills/CollapsibleAreaHeader";
@@ -28,11 +31,11 @@ import { BillCatalogRepository, BillRepository, BillTemplateRepository, type Bil
 import { BillService } from "@/services/BillService";
 import { BusinessDetailsService, MEASURE_DEFAULTS, type BillLabels } from "@/services/BusinessDetailsService";
 import { useAppTheme } from "@/theme";
-import { applyTemplate, areaAmount, areaFeet, areaPoints, billFeet, billPoints, billTotal, lineAmount, newBillId } from "@/utils/billMath";
+import { applyTemplate, areaAmount, billPaid, isBillEditable, areaFeet, areaPoints, billFeet, billPoints, billTotal, lineAmount, newBillId } from "@/utils/billMath";
 import { formatBillMoney } from "@/utils/formatters";
 import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 type Props = StackScreenProps<{ BillEditor: { billId: string } }, "BillEditor">;
 
@@ -40,10 +43,6 @@ type AreaSheet = { mode: "add" } | { mode: "rename"; area: BillArea };
 type ItemSheet = { areaId: string; editing: BillItem | null };
 type ExtraSheet = { areaId: string; editing: BillItem | null };
 
-const num = (s: string): number => {
-  const n = Number(s.replace(",", "."));
-  return Number.isFinite(n) && n >= 0 ? n : 0;
-};
 const fmt = (n: number): string => String(Math.round(n * 100) / 100);
 
 const todayIso = (): string => format(new Date(), "yyyy-MM-dd");
@@ -62,6 +61,9 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
   const [saving, setSaving] = useState(false);
   const [labels, setLabels] = useState<BillLabels>(MEASURE_DEFAULTS);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [addTo, setAddTo] = useState<BillArea | null>(null);
+  const [menuArea, setMenuArea] = useState<BillArea | null>(null);
+  const [shrinkWarn, setShrinkWarn] = useState<{ paid: number; newTotal: number } | null>(null);
   const [catalogueArea, setCatalogueArea] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [extraSheet, setExtraSheet] = useState<ExtraSheet | null>(null);
@@ -232,16 +234,37 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
-  const areaMenu = (area: BillArea): void =>
-    Alert.alert(area.name, undefined, [
-      { text: "Rename", onPress: () => setAreaSheet({ mode: "rename", area }) },
-      { text: "Duplicate area", onPress: () => duplicateArea(area) },
-      { text: "Save as template", onPress: () => void saveAsTemplate(area) },
-      { text: "Delete", style: "destructive", onPress: () => setDeleteArea(area) },
-      { text: "Cancel", style: "cancel" },
-    ]);
+  const removeItem = (id: string): void => {
+    setItems((l) => l.filter((x) => x.id !== id));
+    setItemSheet(null);
+    setExtraSheet(null);
+    touch();
+  };
+
+  const pickAdd = (kind: "item" | "catalogue" | "extra"): void => {
+    const areaId = addTo?.id;
+    setAddTo(null);
+    if (!areaId) return;
+    if (kind === "item") setItemSheet({ areaId, editing: null });
+    else if (kind === "catalogue") setCatalogueArea(areaId);
+    else setExtraSheet({ areaId, editing: null });
+  };
+
 
   const save = async (): Promise<void> => {
+    // A sent bill may grow or shrink; shrinking below what was received needs a second look.
+    if (bill?.status === "sent") {
+      const paid = billPaid(await BillRepository.listIncomeForBill(billId));
+      const newTotal = billTotal(areas, items);
+      if (newTotal < paid) {
+        setShrinkWarn({ paid, newTotal });
+        return;
+      }
+    }
+    await persist();
+  };
+
+  const persist = async (): Promise<void> => {
     setSaving(true);
     try {
       // sortOrder = array index; areas first, items grouped per area keep their relative order.
@@ -281,13 +304,13 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
     );
   }
 
-  if (!bill || bill.status !== "draft") {
+  if (!bill || !isBillEditable(bill)) {
     return (
       <AppScreen>
         <ScreenHeader title="Edit bill" onBack={() => navigation.goBack()} />
         <View style={[pad, styles.center, gap]}>
           <AppText variant="body" tone="secondary" style={styles.centerText}>
-            {bill ? "Sent bills cannot be edited. Use Duplicate as new version on the bill page." : "Bill not found."}
+            {bill ? "Sent quotations cannot be edited. Use Duplicate as new version on the quotation page." : "Bill not found."}
           </AppText>
           <AppButton title="Back" variant="secondary" onPress={() => navigation.goBack()} />
         </View>
@@ -297,6 +320,9 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const points = billPoints(areas, items);
   const feet = billFeet(areas, items);
+  // Show only measures with a value (like detail and PDF); unfilled template lines do not count.
+  const hasFoot = feet > 0;
+  const hasPoint = points > 0 || !hasFoot;
   const total = billTotal(areas, items);
   const money = formatBillMoney;
 
@@ -305,7 +331,7 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
       <ScreenHeader title={bill.billNumber ? `Edit ${bill.billNumber}` : "Edit bill"} onBack={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={[pad, gap, { paddingBottom: theme.spacing.xl * 4 }]} keyboardShouldPersistTaps="handled">
         <FormField label="Title (optional)" inputProps={{ value: title, onChangeText: edit(setTitle), placeholder: "e.g. Ground floor wiring" }} />
-        <DateField label="Bill date" value={billDate} onChange={edit(setBillDate)} />
+        <DateField label={bill.docType === "quotation" ? "Quotation date" : "Bill date"} value={billDate} onChange={edit(setBillDate)} />
         <FormField
           label="Notes"
           inputProps={{ value: notes, onChangeText: edit(setNotes), multiline: true, numberOfLines: 3, textAlignVertical: "top" }}
@@ -313,66 +339,61 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {areas.length === 0 ? (
           <View>
-            <EmptyState iconName="list" title="Add the first area" message="Areas are parts of the job, like Bedroom 1 or Kitchen." />
-            <AppButton title="Add area" onPress={() => setPickerOpen(true)} />
+            <EmptyState iconName="list" title="Add the first section" message="Sections are parts of the job, like Bedroom 1 or Kitchen." />
+            <AppButton title="Add section" fullWidth onPress={() => setPickerOpen(true)} />
           </View>
         ) : (
           <>
-            {areas.length >= 2 ? (
-              <AppText
-                variant="body"
-                tone="primary"
-                weight="semibold"
-                accessibilityRole="button"
-                style={styles.collapseAll}
-                onPress={() => setCollapsed(collapsed.size < areas.length ? new Set(areas.map((x) => x.id)) : new Set())}
-              >
-                {collapsed.size < areas.length ? "Collapse all" : "Expand all"}
-              </AppText>
-            ) : null}
+            <SectionHeader
+              title="Work"
+              secondaryLabel="+ Add section"
+              onSecondaryPress={() => setPickerOpen(true)}
+              actionLabel={areas.length >= 2 ? (collapsed.size < areas.length ? "Collapse all" : "Expand all") : undefined}
+              onActionPress={() => setCollapsed(collapsed.size < areas.length ? new Set(areas.map((x) => x.id)) : new Set())}
+            />
             {areas.map((area) => {
               const areaItems = items.filter((i) => i.areaId === area.id);
               const aPts = areaPoints(items, area.id, area.repeatCount);
               const aFt = areaFeet(items, area.id, area.repeatCount);
               const aAmt = areaAmount(items, area.id, area.repeatCount);
               const isCollapsed = collapsed.has(area.id);
+              const rule = { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border };
               return (
-                <View key={area.id}>
-                  <CollapsibleAreaHeader
-                    name={area.name}
-                    summary={`x ${area.repeatCount || 1} · ${labels.measure1Label} ${fmt(aPts)} · ${labels.measure2Label} ${fmt(aFt)} · ${money(aAmt)}`}
-                    collapsed={isCollapsed}
-                    onToggle={() => toggleArea(area.id)}
-                    right={
-                      <>
-                        <AreaRepeatStepper
-                          value={area.repeatCount || 1}
-                          onChange={(n) => {
-                            setAreas((a) => a.map((x) => (x.id === area.id ? { ...x, repeatCount: n } : x)));
-                            touch();
-                          }}
-                        />
-                        <IconButton
-                          icon={<AppIcon name="more" size={20} color={theme.colors.textSecondary} />}
-                          accessibilityLabel={`Options for ${area.name}`}
-                          onPress={() => areaMenu(area)}
-                        />
-                      </>
-                    }
-                  />
+                <View key={area.id} style={[styles.card, { borderRadius: theme.radius.lg, borderColor: theme.tones.neutral.border, backgroundColor: theme.colors.surface1 }]}>
+                  <View style={{ paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm }}>
+                    <CollapsibleAreaHeader
+                      name={area.name}
+                      summary={[`x ${area.repeatCount || 1}`, aPts > 0 ? `${fmt(aPts)} ${labels.measure1Label}` : null, aFt > 0 ? `${fmt(aFt)} ${labels.measure2Label}` : null, money(aAmt)].filter(Boolean).join(" · ")}
+                      collapsed={isCollapsed}
+                      onToggle={() => toggleArea(area.id)}
+                      right={
+                        <>
+                          <AreaRepeatStepper
+                            value={area.repeatCount || 1}
+                            onChange={(n) => {
+                              setAreas((a) => a.map((x) => (x.id === area.id ? { ...x, repeatCount: n } : x)));
+                              touch();
+                            }}
+                          />
+                          <IconButton
+                            icon={<AppIcon name="more" size={20} color={theme.colors.textSecondary} />}
+                            accessibilityLabel={`Options for ${area.name}`}
+                            variant="outline"
+                            onPress={() => setMenuArea(area)}
+                          />
+                        </>
+                      }
+                    />
+                  </View>
                   {isCollapsed ? null : (
                     <>
-                  <View style={[styles.card, { borderRadius: theme.radius.lg, borderColor: theme.colors.border }]}>
-                    {areaItems.map((item, idx) => {
-                      const isExtra = item.kind === "extra";
-                      const isFoot = item.kind === "foot";
-                      const qty = isFoot ? item.feet ?? 0 : item.qty;
-                      return (
-                        <View key={item.id}>
-                          {idx > 0 ? <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border }} /> : null}
-                          <View style={styles.itemRow}>
+                      {areaItems.map((item) => {
+                        const isExtra = item.kind === "extra";
+                        const isFoot = item.kind === "foot";
+                        const qty = isFoot ? item.feet ?? 0 : item.qty;
+                        return (
+                          <View key={item.id} style={rule}>
                             <ListItem
-                              style={styles.flex}
                               title={item.name}
                               subtitle={
                                 isExtra
@@ -388,50 +409,23 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
                                   : setItemSheet({ areaId: area.id, editing: item })
                               }
                             />
-                            <IconButton
-                              icon={<AppIcon name="delete" size={20} color={theme.colors.error} />}
-                              accessibilityLabel={`Delete ${item.name}`}
-                              onPress={() => {
-                                setItems((l) => l.filter((x) => x.id !== item.id));
-                                touch();
-                              }}
-                            />
                           </View>
-                        </View>
-                      );
-                    })}
-                  </View>
-                  <View style={[styles.itemRow, { columnGap: theme.spacing.sm, marginTop: theme.spacing.sm }]}>
-                    <AppButton
-                      title="Add item"
-                      variant="secondary"
-                      style={styles.flex}
-                      onPress={() => setItemSheet({ areaId: area.id, editing: null })}
-                    />
-                    <AppButton
-                      title="Add extra work"
-                      variant="secondary"
-                      style={styles.flex}
-                      onPress={() => setExtraSheet({ areaId: area.id, editing: null })}
-                    />
-                  </View>
-                  <AppButton
-                    title="Add several from catalogue"
-                    variant="secondary"
-                    style={{ marginTop: theme.spacing.sm }}
-                    onPress={() => setCatalogueArea(area.id)}
-                  />
+                        );
+                      })}
+                      <View style={rule}>
+                        <AddRow label="Add item" onPress={() => setAddTo(area)} />
+                      </View>
                     </>
                   )}
                 </View>
               );
             })}
-            <AppButton title="Add area" variant="secondary" onPress={() => setPickerOpen(true)} />
           </>
         )}
       </ScrollView>
 
       <View style={[styles.totalRow, { backgroundColor: theme.colors.surface1, paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.md }]}>
+        {hasPoint || !hasFoot ? (
         <View>
           <AppText variant="caption" tone="secondary">
             {labels.measure1Label}
@@ -440,6 +434,8 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
             {fmt(points)}
           </AppText>
         </View>
+        ) : null}
+        {hasFoot ? (
         <View>
           <AppText variant="caption" tone="secondary">
             {labels.measure2Label}
@@ -448,6 +444,7 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
             {fmt(feet)}
           </AppText>
         </View>
+        ) : null}
         <View style={styles.end}>
           <AppText variant="caption" tone="secondary">
             Amount
@@ -468,6 +465,47 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
         }}
         onTemplate={(t) => void pickTemplate(t)}
       />
+      <ActionSheet
+        visible={!!addTo}
+        title={`Add to ${addTo?.name ?? ""}`}
+        onClose={() => setAddTo(null)}
+        options={[
+          { label: "Item", hint: "One line with its quantity and rate", onPress: () => pickAdd("item") },
+          { label: "Several from catalogue", hint: "Tick many items, fill quantities after", onPress: () => pickAdd("catalogue") },
+          { label: "Extra work", hint: "A fixed-amount extra", onPress: () => pickAdd("extra") },
+        ]}
+      />
+      <ActionSheet
+        visible={!!menuArea}
+        title={menuArea?.name ?? ""}
+        onClose={() => setMenuArea(null)}
+        options={
+          menuArea
+            ? [
+                { label: "Rename", onPress: () => setAreaSheet({ mode: "rename", area: menuArea }) },
+                { label: "Duplicate section", onPress: () => duplicateArea(menuArea) },
+                { label: "Save as template", hint: "Reuse these lines on other bills", onPress: () => void saveAsTemplate(menuArea) },
+                { label: "Delete", destructive: true, onPress: () => setDeleteArea(menuArea) },
+              ]
+            : []
+        }
+      />
+      <ConfirmModal
+        visible={!!shrinkWarn}
+        title="Total is below payments"
+        message={
+          shrinkWarn
+            ? `${formatBillMoney(shrinkWarn.paid)} already received, bill total would be ${formatBillMoney(shrinkWarn.newTotal)}. Save anyway?`
+            : ""
+        }
+        confirmLabel="Save anyway"
+        variant="destructive"
+        onCancel={() => setShrinkWarn(null)}
+        onConfirm={() => {
+          setShrinkWarn(null);
+          void persist();
+        }}
+      />
       <AreaNameSheet
         visible={!!areaSheet}
         initialName={areaSheet?.mode === "rename" ? areaSheet.area.name : undefined}
@@ -479,6 +517,7 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
         initial={itemSheet?.editing}
         onClose={() => setItemSheet(null)}
         onSubmit={submitItem}
+        onDelete={itemSheet?.editing ? () => removeItem(itemSheet.editing!.id) : undefined}
       />
       <CataloguePickerSheet
         visible={!!catalogueArea}
@@ -486,10 +525,16 @@ export const BillEditorScreen: React.FC<Props> = ({ navigation, route }) => {
         onPick={pickCatalogue}
         excludeNames={items.filter((i) => i.areaId === catalogueArea).map((i) => i.name)}
       />
-      <ExtraWorkSheet visible={!!extraSheet} initial={extraSheet?.editing} onClose={() => setExtraSheet(null)} onSubmit={submitExtra} />
+      <ExtraWorkSheet
+        visible={!!extraSheet}
+        initial={extraSheet?.editing}
+        onClose={() => setExtraSheet(null)}
+        onSubmit={submitExtra}
+        onDelete={extraSheet?.editing ? () => removeItem(extraSheet.editing!.id) : undefined}
+      />
       <ConfirmModal
         visible={!!deleteArea}
-        title="Delete area?"
+        title="Delete section?"
         message={`"${deleteArea?.name ?? ""}" and all its items will be removed from this bill.`}
         confirmLabel="Delete"
         variant="destructive"
@@ -524,8 +569,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   centerText: { textAlign: "center" },
-  collapseAll: { alignSelf: "flex-end", paddingVertical: 12 },
-  card: { overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
+  card: { overflow: "hidden", borderWidth: 1.5 },
   itemRow: { flexDirection: "row", alignItems: "center" },
   totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   end: { alignItems: "flex-end" },

@@ -46,6 +46,7 @@ export type WorkerDailySite = {
   siteId: string;
   siteName: string;
   status: AttendanceStatus;
+  wage?: number | null;
 };
 export type WorkerWorkedSite = Pick<Site, "id" | "name"> & {
   attendanceDays: number;
@@ -69,6 +70,15 @@ export type WorkerDailyCount = {
 };
 
 export const AttendanceRepository = {
+  // date is yyyy-MM-dd, inclusive.
+  async listSince(date: string): Promise<Attendance[]> {
+    const result = await executeSql<any>(
+      "SELECT * FROM attendance WHERE date >= ? ORDER BY date DESC, createdAt DESC;",
+      [date],
+    );
+    return mapRows<Attendance>(result);
+  },
+
   async listAll(): Promise<Attendance[]> {
     const result = await executeSql<any>(
       "SELECT * FROM attendance ORDER BY date DESC, createdAt DESC;",
@@ -171,7 +181,7 @@ export const AttendanceRepository = {
   async getDailySummary(date: string): Promise<DailySummary> {
     const result = await executeSql<any>(
       `SELECT
-         COALESCE(SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END), 0) AS present,
+         COUNT(DISTINCT CASE WHEN a.status = 'present' THEN a.workerId END) AS present, -- people, not rows: one worker at two sites counts once
          COALESCE(SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END), 0) AS absent,
          COALESCE(SUM(CASE WHEN a.status = 'present' THEN COALESCE(a.wage, 0) ELSE 0 END), 0) AS totalCost
        FROM ${tableName} a
@@ -218,6 +228,18 @@ export const AttendanceRepository = {
     );
     return mapRows<SiteMonthlyCount>(result);
   },
+  // Earned per worker over all time (workers with no present days are absent from the result).
+  async getWorkerTotals(): Promise<{ workerId: string; workerName: string; totalEarned: number }[]> {
+    const result = await executeSql<any>(
+      `SELECT w.id AS workerId, w.name AS workerName,
+         COALESCE(SUM(COALESCE(a.wage, 0)), 0) AS totalEarned
+       FROM ${tableName} a
+       JOIN workers w ON w.id = a.workerId
+       WHERE a.status = 'present'
+       GROUP BY w.id, w.name;`,
+    );
+    return mapRows(result);
+  },
   async getWorkerMonthlyStats(month: string): Promise<WorkerMonthlyStat[]> {
     const result = await executeSql<any>(
       `SELECT
@@ -262,6 +284,7 @@ export const AttendanceRepository = {
     const result = await executeSql<any>(
       `SELECT
          a.status AS status,
+         a.wage AS wage,
          s.id AS siteId,
          s.name AS siteName
        FROM ${tableName} a

@@ -45,6 +45,15 @@ export const SiteIncomeRepository = {
     return mapRows<SiteIncome>(result);
   },
 
+  // month is yyyy-MM, inclusive.
+  async listSince(month: string): Promise<SiteIncome[]> {
+    const result = await executeSql<any>(
+      `${baseQuery} WHERE month >= ? ORDER BY date DESC, createdAt DESC;`,
+      [month],
+    );
+    return mapRows<SiteIncome>(result);
+  },
+
   async listAll(): Promise<SiteIncome[]> {
     const result = await executeSql<any>(
       `${baseQuery} ORDER BY date DESC, createdAt DESC;`,

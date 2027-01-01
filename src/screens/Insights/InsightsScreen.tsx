@@ -1,6 +1,5 @@
 import {
   AppScreen,
-  AppText,
   SelectField,
   EmptyState,
   ScreenHeader,
@@ -29,7 +28,6 @@ import {
   buildMonthlyExpenseSeries,
   buildMonthlyIncomeSeries,
   buildMonthlyWorkerPaymentSeries,
-  buildSiteIncomeVsExpenseBreakdown,
   buildTopSitesByIncome,
   buildTopWorkersByAttendance,
   buildTopWorkersByPayments,
@@ -39,10 +37,12 @@ import { useAppTheme } from "@/theme";
 import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import { formatMoney } from "@/utils/formatters";
+import { addMonthsToMonthString, getCurrentMonth } from "@/utils/date";
 import React, { useMemo, useState } from "react";
 import { RefreshControl, View } from "react-native";
 import {
   InsightSection,
+  IncomeExpenseBlock,
   MonthlyBlock,
   RankedBlock,
   type ValueFormat,
@@ -50,8 +50,14 @@ import {
 
 const formatDays: ValueFormat = (value) =>
   `${value} ${value === 1 ? "day" : "days"}`;
-const LAST_MONTHS = "Last 6 months";
-const ALL_TIME = "All time, not limited to 6 months";
+const PERIODS = [
+  { value: "3", label: "3M" },
+  { value: "6", label: "6M" },
+  { value: "12", label: "12M" },
+  { value: "all", label: "All" },
+];
+// shortcut: "All" charts show at most the last 24 months, lists cover everything; add paging if that is not enough.
+const ALL_CHART_MONTHS = 24;
 
 type MoreStackParamList = {
   MoreHome: undefined;
@@ -63,24 +69,29 @@ type MoreStackParamList = {
 
 type Props = StackScreenProps<MoreStackParamList, "Insights">;
 
+const inWindow = <T extends { month: string }>(since: string | null, rows: T[]): T[] =>
+  since ? rows.filter((r) => r.month >= since) : rows;
+
 type InsightsTab = "overview" | "bySite" | "byWorker";
 
 export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
   const { theme } = useAppTheme();
   const [insightsTab, setInsightsTab] = useState<InsightsTab>("overview");
-  const [rangeMonths] = useState<number>(6);
-  const [allIncomes, setAllIncomes] = useState<SiteIncome[]>([]);
-  const [allExpenses, setAllExpenses] = useState<SiteExpense[]>([]);
-  const [allWorkerPayments, setAllWorkerPayments] = useState<WorkerPayment[]>(
+  const [period, setPeriod] = useState<string>("6");
+  const [rawAllIncomes, setAllIncomes] = useState<SiteIncome[]>([]);
+  const [rawAllExpenses, setAllExpenses] = useState<SiteExpense[]>([]);
+  const [rawAllWorkerPayments, setAllWorkerPayments] = useState<WorkerPayment[]>(
     [],
   );
   const [allSites, setAllSites] = useState<Site[]>([]);
   const [allWorkers, setAllWorkers] = useState<Worker[]>([]);
-  const [allAttendanceRows, setAllAttendanceRows] = useState<Attendance[]>([]);
+  const [rawAllAttendanceRows, setAllAttendanceRows] = useState<Attendance[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<string | null>(null);
   const [selectedWorkerId, setSelectedWorkerId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  // Every block reads the same window: "All" has no start month, a number keeps that many months up to now.
+  const since = period === "all" ? null : addMonthsToMonthString(getCurrentMonth(), 1 - Number(period));
   const loadData = React.useCallback(async (): Promise<void> => {
     try {
       const [
@@ -91,12 +102,12 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
         workers,
         attendanceRows,
       ] = await Promise.all([
-        SiteIncomeRepository.listAll(),
-        SiteExpenseRepository.listAll(),
-        WorkerPaymentRepository.listAll(),
+        since ? SiteIncomeRepository.listSince(since) : SiteIncomeRepository.listAll(),
+        since ? SiteExpenseRepository.listSince(since) : SiteExpenseRepository.listAll(),
+        since ? WorkerPaymentRepository.listSince(since) : WorkerPaymentRepository.listAll(),
         SiteRepository.list(),
         WorkerRepository.list(),
-        AttendanceRepository.listAll(),
+        since ? AttendanceRepository.listSince(`${since}-01`) : AttendanceRepository.listAll(),
       ]);
       setAllIncomes(siteIncome);
       setAllExpenses(siteExpenses);
@@ -118,7 +129,7 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [since]);
   const handleRefresh = React.useCallback(async (): Promise<void> => {
     setIsRefreshing(true);
     try {
@@ -136,6 +147,24 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
     }, [loadData]),
   );
 
+  const allIncomes = useMemo(() => inWindow(since, rawAllIncomes), [rawAllIncomes, since]);
+  const allExpenses = useMemo(() => inWindow(since, rawAllExpenses), [rawAllExpenses, since]);
+  const allWorkerPayments = useMemo(() => inWindow(since, rawAllWorkerPayments), [rawAllWorkerPayments, since]);
+  const allAttendanceRows = useMemo(
+    () => (since ? rawAllAttendanceRows.filter((r) => r.date.slice(0, 7) >= since) : rawAllAttendanceRows),
+    [rawAllAttendanceRows, since],
+  );
+  const rangeMonths = useMemo(() => {
+    if (period !== "all") return Number(period);
+    const months = [...rawAllIncomes, ...rawAllExpenses, ...rawAllWorkerPayments].map((r) => r.month);
+    months.push(...rawAllAttendanceRows.map((r) => r.date.slice(0, 7)));
+    if (months.length === 0) return 1;
+    const [y, m] = months.reduce((a, b) => (a < b ? a : b)).split("-").map(Number);
+    const [cy, cm] = getCurrentMonth().split("-").map(Number);
+    return Math.min(ALL_CHART_MONTHS, Math.max(1, (cy - y) * 12 + (cm - m) + 1));
+  }, [period, rawAllIncomes, rawAllExpenses, rawAllWorkerPayments, rawAllAttendanceRows]);
+  const periodLabel = period === "all" ? "All time" : `Last ${period} months`;
+
   const selectedSiteName =
     allSites.find((site) => site.id === selectedSiteId)?.name ??
     "Selected site";
@@ -150,6 +179,10 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
   const overviewExpenseSeries = useMemo(
     () => buildMonthlyExpenseSeries(allExpenses, rangeMonths),
     [allExpenses, rangeMonths],
+  );
+  const overviewWageSeries = useMemo(
+    () => buildMonthlyWorkerPaymentSeries(allWorkerPayments, rangeMonths),
+    [allWorkerPayments, rangeMonths],
   );
   const overviewTopSitesByIncome = useMemo(
     () => buildTopSitesByIncome(allIncomes, allSites, 5),
@@ -177,20 +210,18 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
     [allWorkerPayments, selectedSiteId],
   );
 
+  const siteExpenses = useMemo(
+    () => (selectedSiteId ? allExpenses.filter((e) => e.siteId === selectedSiteId) : []),
+    [allExpenses, selectedSiteId],
+  );
   const siteIncomeSeries = useMemo(
     () => buildMonthlyIncomeSeries(siteIncomes, rangeMonths),
     [siteIncomes, rangeMonths],
   );
-  const siteIncomeVsExpenseBreakdown = useMemo(() => {
-    if (!selectedSiteId) {
-      return [];
-    }
-    return buildSiteIncomeVsExpenseBreakdown(
-      allIncomes,
-      allExpenses,
-      selectedSiteId,
-    );
-  }, [allIncomes, allExpenses, selectedSiteId]);
+  const siteExpenseSeries = useMemo(
+    () => buildMonthlyExpenseSeries(siteExpenses, rangeMonths),
+    [siteExpenses, rangeMonths],
+  );
   const siteWorkerPaymentBreakdown = useMemo(
     () => buildTopWorkersByPayments(sitePayments, allWorkers, 10),
     [sitePayments, allWorkers],
@@ -217,8 +248,8 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
     if (!selectedWorkerId) {
       return [];
     }
-    return buildWorkerAttendanceBreakdown(allAttendanceRows, selectedWorkerId);
-  }, [allAttendanceRows, selectedWorkerId]);
+    return buildWorkerAttendanceBreakdown(allAttendanceRows, selectedWorkerId, rangeMonths);
+  }, [allAttendanceRows, selectedWorkerId, rangeMonths]);
   const workerPaymentSeries = useMemo(
     () => buildMonthlyWorkerPaymentSeries(workerPayments, rangeMonths),
     [workerPayments, rangeMonths],
@@ -259,19 +290,21 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
 
   const sumOf = (series: { value: number }[]): number =>
     series.reduce((sum, month) => sum + month.value, 0);
-  const incomeLast6 = sumOf(overviewIncomeSeries);
-  const expenseLast6 = sumOf(overviewExpenseSeries);
+  const incomeTotal = sumOf(overviewIncomeSeries);
+  const expenseTotal = sumOf(overviewExpenseSeries);
+  const wageTotal = sumOf(overviewWageSeries);
+  const netTotal = incomeTotal - expenseTotal - wageTotal; // same rule as Home
+  const siteIncomeTotal = sumOf(siteIncomeSeries);
+  const siteExpenseTotal = sumOf(siteExpenseSeries);
+  const siteWagesTotal = sitePayments.reduce((sum, p) => sum + p.amount, 0);
   const hasAnyData =
-    allIncomes.length +
-      allExpenses.length +
-      allWorkerPayments.length +
-      allAttendanceRows.length >
+    rawAllIncomes.length +
+      rawAllExpenses.length +
+      rawAllWorkerPayments.length +
+      rawAllAttendanceRows.length >
     0;
   const pad = { paddingHorizontal: theme.spacing.lg };
-  const siteOptions = allSites.map((site) => ({
-    key: site.id,
-    label: site.name,
-  }));
+  const siteOptions = allSites.map((site) => ({ key: site.id, label: site.name }));
   const workerOptions = allWorkers.map((worker) => ({
     key: worker.id,
     label: worker.name,
@@ -311,6 +344,12 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
             value={insightsTab}
             onChange={(key) => setInsightsTab(key as InsightsTab)}
           />
+          <SegmentedControl
+            style={{ marginTop: theme.spacing.md }}
+            options={PERIODS}
+            value={period}
+            onChange={setPeriod}
+          />
           {insightsTab === "overview" &&
             (!hasAnyData ? (
               <EmptyState
@@ -323,29 +362,25 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
                 <SummaryCard
                   variant="hero"
                   style={{ marginTop: theme.spacing.lg }}
-                  label="Income minus expenses, last 6 months"
-                  value={formatMoney(incomeLast6 - expenseLast6)}
-                  tone={incomeLast6 - expenseLast6 < 0 ? "error" : "success"}
+                  label={`Net after wages, ${periodLabel.toLowerCase()}`}
+                  value={formatMoney(netTotal)}
+                  tone={netTotal < 0 ? "error" : "success"}
                   stats={[
-                    { label: "Income", value: formatMoney(incomeLast6) },
-                    { label: "Expenses", value: formatMoney(expenseLast6) },
+                    { label: "Income", value: formatMoney(incomeTotal) },
+                    { label: "Expenses", value: formatMoney(expenseTotal) },
+                    { label: "Worker payments", value: formatMoney(wageTotal) },
                   ]}
                 />
-                <InsightSection title="Monthly income" period={LAST_MONTHS}>
-                  <MonthlyBlock
-                    data={overviewIncomeSeries}
+                <InsightSection title="Income vs expenses by month" period={periodLabel}>
+                  <IncomeExpenseBlock
+                    income={overviewIncomeSeries}
+                    expenses={overviewExpenseSeries}
+                    wages={overviewWageSeries}
                     format={formatMoney}
-                    emptyText="No income recorded in the last 6 months."
+                    emptyText="No income or expenses in this period."
                   />
                 </InsightSection>
-                <InsightSection title="Monthly expenses" period={LAST_MONTHS}>
-                  <MonthlyBlock
-                    data={overviewExpenseSeries}
-                    format={formatMoney}
-                    emptyText="No expenses recorded in the last 6 months."
-                  />
-                </InsightSection>
-                <InsightSection title="Top sites by income" period={ALL_TIME}>
+                <InsightSection title="Top sites by income" period={periodLabel}>
                   <RankedBlock
                     data={overviewTopSitesByIncome}
                     format={formatMoney}
@@ -354,7 +389,7 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
                 </InsightSection>
                 <InsightSection
                   title="Top workers by days present"
-                  period={ALL_TIME}
+                  period={periodLabel}
                 >
                   <RankedBlock
                     data={overviewTopWorkersByAttendance}
@@ -374,37 +409,30 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
             ) : (
               <>
                 <View style={{ marginTop: theme.spacing.lg }}>
-                  <SelectField
-                    label="Site"
-                    options={siteOptions}
-                    value={selectedSiteId}
-                    onChange={setSelectedSiteId}
-                  />
+                  <SelectField label="Site" options={siteOptions} value={selectedSiteId} onChange={setSelectedSiteId} />
                 </View>
-                <InsightSection
-                  title={`Monthly income for ${selectedSiteName}`}
-                  period={LAST_MONTHS}
-                >
-                  <MonthlyBlock
-                    data={siteIncomeSeries}
+                <SummaryCard
+                  style={{ marginTop: theme.spacing.lg }}
+                  label={`Net before wages, ${periodLabel.toLowerCase()}`}
+                  value={formatMoney(siteIncomeTotal - siteExpenseTotal)}
+                  tone={siteIncomeTotal - siteExpenseTotal < 0 ? "error" : "success"}
+                  stats={[
+                    { label: "Income", value: formatMoney(siteIncomeTotal) },
+                    { label: "Expenses", value: formatMoney(siteExpenseTotal) },
+                    { label: "Wages paid", value: formatMoney(siteWagesTotal) },
+                  ]}
+                />
+                <InsightSection title={`Income vs expenses for ${selectedSiteName}`} period={periodLabel}>
+                  <IncomeExpenseBlock
+                    income={siteIncomeSeries}
+                    expenses={siteExpenseSeries}
                     format={formatMoney}
-                    emptyText="No income for this site in the last 6 months."
-                  />
-                </InsightSection>
-                <InsightSection
-                  title={`Income vs expense for ${selectedSiteName}`}
-                  period={ALL_TIME}
-                >
-                  <RankedBlock
-                    data={siteIncomeVsExpenseBreakdown}
-                    format={formatMoney}
-                    emptyText="No income or expenses for this site yet."
-                    showShare={false}
+                    emptyText="No income or expenses for this site in this period."
                   />
                 </InsightSection>
                 <InsightSection
                   title={`Worker payments for ${selectedSiteName}`}
-                  period={ALL_TIME}
+                  period={periodLabel}
                 >
                   <RankedBlock
                     data={siteWorkerPaymentBreakdown}
@@ -425,45 +453,34 @@ export const InsightsScreen: React.FC<Props> = ({ navigation }) => {
             ) : (
               <>
                 <View style={{ marginTop: theme.spacing.lg }}>
-                  <SelectField
-                    label="Worker"
-                    options={workerOptions}
-                    value={selectedWorkerId}
-                    onChange={setSelectedWorkerId}
-                  />
+                  <SelectField label="Worker" options={workerOptions} value={selectedWorkerId} onChange={setSelectedWorkerId} />
                 </View>
                 <SummaryCard
                   style={{ marginTop: theme.spacing.lg }}
-                  label={`Total paid to ${selectedWorkerName}, all time`}
+                  label={`Paid to ${selectedWorkerName}, ${periodLabel.toLowerCase()}`}
                   value={formatMoney(workerPaymentsTotal)}
                   stats={[
                     {
-                      label: "Days present, all time",
+                      label: "Days present",
                       value: formatDays(workerAttendanceTotal),
                     },
                   ]}
                 />
-                <InsightSection
-                  title="Days present each month"
-                  period={LAST_MONTHS}
-                >
+                <InsightSection title="Days present each month" period={periodLabel}>
                   <MonthlyBlock
                     data={workerAttendanceSeries}
                     format={formatDays}
-                    emptyText="No days present in the last 6 months."
+                    emptyText="No days present in this period."
                   />
                 </InsightSection>
-                <InsightSection
-                  title="Payments each month"
-                  period={LAST_MONTHS}
-                >
+                <InsightSection title="Payments each month" period={periodLabel}>
                   <MonthlyBlock
                     data={workerPaymentSeries}
                     format={formatMoney}
-                    emptyText="No payments in the last 6 months."
+                    emptyText="No payments in this period."
                   />
                 </InsightSection>
-                <InsightSection title="Payments by site" period={ALL_TIME}>
+                <InsightSection title="Payments by site" period={periodLabel}>
                   <RankedBlock
                     data={workerSitePaymentBreakdown}
                     format={formatMoney}

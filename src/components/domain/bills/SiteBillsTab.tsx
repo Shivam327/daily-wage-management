@@ -1,7 +1,9 @@
 import {
   AppIcon,
   AppText,
-  ChipGroup,
+  Avatar,
+  SegmentedControl,
+  SummaryCard,
   EmptyState,
   ErrorState,
   FAB,
@@ -23,6 +25,7 @@ import {
   billPaid,
   billPoints,
   billTotal,
+  billTotals,
   deriveBillStatus,
   type BillDisplayStatus,
 } from "@/utils/billMath";
@@ -45,9 +48,9 @@ export type BillRow = {
 };
 
 export const TYPE_FILTERS = [
-  { key: "all", label: "All" },
-  { key: "quotation", label: "Quotations" },
-  { key: "bill", label: "Bills" },
+  { value: "all", label: "All" },
+  { value: "quotation", label: "Quotations" },
+  { value: "bill", label: "Bills" },
 ];
 
 export const isQuotation = (r: BillRow): boolean => r.bill.docType === "quotation";
@@ -56,13 +59,54 @@ export const isQuotation = (r: BillRow): boolean => r.bill.docType === "quotatio
 export const rowStatus = (r: BillRow): { label: string; tone: ToneName } =>
   isQuotation(r) && r.convertedToId
     ? { label: "Converted", tone: "success" }
-    : STATUS[r.status];
+    : isQuotation(r) && r.status === "sent"
+      ? { label: "Sent", tone: "primary" }
+      : STATUS[r.status];
 
 export const STATUS: Record<BillDisplayStatus, { label: string; tone: ToneName }> = {
   draft: { label: "Draft", tone: "neutral" },
-  sent: { label: "Sent", tone: "primary" },
+  sent: { label: "Unpaid", tone: "primary" }, // bills only; quotations show "Sent" via rowStatus
   part_paid: { label: "Part paid", tone: "warning" },
   paid: { label: "Paid", tone: "success" },
+};
+
+export const CAPTION_TONE = { neutral: "secondary", primary: "link", warning: "warning", success: "success", error: "error" } as const;
+
+/** One bill row: card outlined by status, amount with the status word under it. Used by site Bills tab and All bills. */
+export const BillRowItem: React.FC<{ row: BillRow; title: string; subtitle: string; onPress: () => void }> = ({
+  row,
+  title,
+  subtitle,
+  onPress,
+}) => {
+  const { theme } = useAppTheme();
+  const s = rowStatus(row);
+  const caption = row.status === "part_paid" && !isQuotation(row) ? `${formatBillMoney(row.due)} due` : s.label;
+  return (
+    <ListItem
+      title={title}
+      subtitle={subtitle}
+      leading={<Avatar name={isQuotation(row) ? "Q" : "B"} />}
+      accessibilityLabel={`${isQuotation(row) ? "Quotation" : "Bill"} ${title}, ${s.label}`}
+      style={{
+        borderWidth: 1.5,
+        borderRadius: theme.radius.lg,
+        borderColor: theme.tones[s.tone].border,
+        overflow: "hidden",
+      }}
+      value={
+        <View style={styles.value}>
+          <AppText variant="body" weight="semibold">
+            {formatBillMoney(row.total)}
+          </AppText>
+          <AppText variant="caption" tone={CAPTION_TONE[s.tone]}>
+            {caption}
+          </AppText>
+        </View>
+      }
+      onPress={onPress}
+    />
+  );
 };
 
 // ponytail: one getFull + income query per bill; fine for tens of bills, upgrade to a joined query if lists grow.
@@ -78,12 +122,40 @@ export const loadBillRows = (bills: Bill[]): Promise<BillRow[]> =>
     }),
   );
 
-// Drafts are not billed yet and quotations are not money owed, so the strip counts sent bills only.
-export const billStripText = (rows: BillRow[]): string => {
-  const sent = rows.filter((r) => r.status !== "draft" && !isQuotation(r));
-  const billed = round2(sent.reduce((s, r) => s + r.total, 0));
-  const received = round2(sent.reduce((s, r) => s + r.paid, 0));
-  return `Billed ${formatBillMoney(billed)} · Received ${formatBillMoney(received)} · Due ${formatBillMoney(round2(billed - received))}`;
+export type PayableBill = { key: string; label: string; number: string };
+
+// Sent bills of one site, oldest first, as payment targets; defaultBillId is the oldest one with a balance.
+export const payableBillOptions = async (
+  siteBills: Bill[],
+): Promise<{ options: PayableBill[]; defaultBillId: string | null }> => {
+  const sentRows = (await loadBillRows(siteBills.filter((b) => b.docType === "bill" && b.status !== "draft"))).sort(
+    (a, b) => a.bill.billDate.localeCompare(b.bill.billDate) || a.bill.billNumber.localeCompare(b.bill.billNumber),
+  );
+  return {
+    options: sentRows.map((r) => ({
+      key: r.bill.id,
+      number: r.bill.billNumber,
+      label: r.due > 0 ? `${r.bill.billNumber} · ${formatBillMoney(r.due)} due` : r.bill.billNumber,
+    })),
+    defaultBillId: sentRows.find((r) => r.due > 0)?.bill.id ?? null,
+  };
+};
+
+export const BillsSummary: React.FC<{ rows: BillRow[] }> = ({ rows }) => {
+  const t = billTotals(rows);
+  if (!t.any) return null;
+  const over = t.balance < 0;
+  return (
+    <SummaryCard
+      label={over ? "Extra received" : "Balance due"}
+      value={formatBillMoney(Math.abs(t.balance))}
+      tone={over || t.balance === 0 ? "success" : "warning"}
+      stats={[
+        { label: "Billed", value: formatBillMoney(t.billed) },
+        { label: "Received", value: formatBillMoney(t.received) },
+      ]}
+    />
+  );
 };
 
 // First time the user taps New bill, show the starter-pack sheet, then continue.
@@ -173,51 +245,27 @@ export const SiteBillsTab: React.FC<{ siteId: string; navigation: BillsNav }> = 
     );
   }
 
-  const gap = { height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border };
-
   return (
     <View>
-      <AppText
-        variant="caption"
-        tone="secondary"
-        style={{ paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.sm }}
-      >
-        {billStripText(rows)}
-      </AppText>
-      {rows.some(isQuotation) ? (
-        <ChipGroup
-          options={TYPE_FILTERS}
-          value={typeFilter}
-          onChange={setTypeFilter}
-          containerStyle={{ paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.sm }}
-        />
-      ) : null}
-      {rows.filter((r) => typeFilter === "all" || r.bill.docType === typeFilter).map((r, index) => {
-        const s = rowStatus(r);
-        return (
-          <React.Fragment key={r.bill.id}>
-            {index > 0 ? <View style={gap} /> : null}
-            <ListItem
+      <View style={{ paddingHorizontal: theme.spacing.lg, rowGap: theme.spacing.md, paddingBottom: theme.spacing.md }}>
+        <BillsSummary rows={rows} />
+        {rows.some(isQuotation) ? (
+          <SegmentedControl options={TYPE_FILTERS} value={typeFilter} onChange={setTypeFilter} />
+        ) : null}
+      </View>
+      <View style={{ paddingHorizontal: theme.spacing.lg, rowGap: theme.spacing.sm }}>
+        {rows
+          .filter((r) => typeFilter === "all" || r.bill.docType === typeFilter)
+          .map((r) => (
+            <BillRowItem
+              key={r.bill.id}
+              row={r}
               title={`${r.bill.billNumber}${r.bill.title ? `  ${r.bill.title}` : ""}`}
-              subtitle={`${isQuotation(r) ? "Quotation · " : ""}${formatDateLong(r.bill.billDate)} · ${r.points} ${labels.measure1Label}`}
-              status={{ label: s.label, tone: s.tone }}
-              value={
-                <View style={styles.value}>
-                  <AppText variant="body" weight="semibold">
-                    {formatBillMoney(r.total)}
-                  </AppText>
-                  {r.status === "part_paid" && !isQuotation(r) ? (
-                    <AppText variant="caption" tone="warning">
-                      {`${formatBillMoney(r.due)} due`}
-                    </AppText>
-                  ) : null}
-                </View>
-              }
+              subtitle={`${formatDateLong(r.bill.billDate)}`}
               onPress={() => navigation.navigate(SITE_STACK_ROUTES.billDetail, { billId: r.bill.id })}
             />
-          </React.Fragment>
-        );
-      })}
+          ))}
+      </View>
     </View>
   );
 };

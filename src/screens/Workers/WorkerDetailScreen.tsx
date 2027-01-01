@@ -1,5 +1,6 @@
 import {
   AccountStatementModal,
+  ActionSheet,
   AppIcon,
   AppScreen,
   AppText,
@@ -13,7 +14,6 @@ import {
   ListItem,
   ChipGroup,
   PeriodPicker,
-  ProfileHeader,
   ScreenHeader,
   SectionHeader,
   showError,
@@ -40,11 +40,12 @@ import { WorkerSummaryBuilder } from "@/services";
 import {
   filterSortRows,
   getMonthRange,
+  applyCustomRange,
   getStatementPeriod,
-  type StatementScope,
+  type StatementPeriod,
 } from "@/utils/statement";
 import { useAppTheme } from "@/theme";
-import { formatDateLong, formatMoney } from "@/utils/formatters";
+import { formatDateLong, formatMoney, formatPhoneDisplay } from "@/utils/formatters";
 import { getCurrentMonth } from "@/utils/date";
 import {
   buildPaymentNotification,
@@ -55,7 +56,6 @@ import {
 import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React, { useMemo, useState } from "react";
 import {
-  Alert,
   Linking,
   Pressable,
   RefreshControl,
@@ -95,6 +95,7 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const [workedSites, setWorkedSites] = useState<WorkerWorkedSite[]>([]);
   const [isPaymentModalVisible, setIsPaymentModalVisible] = useState(false);
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] =
     useState<WorkerPaymentWithSite | null>(null);
   const [isPaymentDetailsVisible, setIsPaymentDetailsVisible] =
@@ -373,11 +374,12 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     setDateTo(selectedMonthRange.endDate);
   };
   const buildStatementMessage = React.useCallback(
-    async (scope: StatementScope): Promise<string> => {
+    async (statementPeriod: StatementPeriod): Promise<string> => {
       if (!worker) {
         return "Could not load statement.";
       }
-      const { targetMonth, period } = getStatementPeriod(scope, selectedMonth);
+      const { scope } = statementPeriod;
+      const { targetMonth, period } = getStatementPeriod(statementPeriod, selectedMonth);
       const paymentRows =
         scope === "current"
           ? selectedMonthPayments
@@ -390,15 +392,22 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       const summary =
         scope === "allTime"
           ? await WorkerSummaryBuilder.buildAllTime(workerId, worker.dailyWage)
-          : await WorkerSummaryBuilder.buildForMonth(
-              workerId,
-              targetMonth,
-              worker.dailyWage,
-            );
+          : scope === "custom"
+            ? await WorkerSummaryBuilder.buildForRange(
+                workerId,
+                statementPeriod.from ?? "",
+                statementPeriod.to ?? "",
+                worker.dailyWage,
+              )
+            : await WorkerSummaryBuilder.buildForMonth(
+                workerId,
+                targetMonth,
+                worker.dailyWage,
+              );
       return buildWorkerPaymentStatement({
         workerName: worker.name,
         period,
-        rows: paymentRows,
+        rows: applyCustomRange(paymentRows, statementPeriod),
         summary,
       });
     },
@@ -419,9 +428,10 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
-  const header = (title: string, withActions = false): React.ReactElement => (
+  const header = (title: string, withActions = false, subtitle?: string): React.ReactElement => (
     <ScreenHeader
       title={title}
+      subtitle={subtitle}
       onBack={() => navigation.goBack()}
       actions={
         withActions
@@ -452,11 +462,7 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       // ScreenHeader shows only 2 actions, so Edit lives behind the overflow button.
       onOverflowPress={
         withActions
-          ? () =>
-              Alert.alert(worker?.name ?? "Worker", undefined, [
-                { text: "Edit worker", onPress: () => setIsEditModalVisible(true) },
-                { text: "Cancel", style: "cancel" },
-              ])
+          ? () => setMenuOpen(true)
           : undefined
       }
     />
@@ -498,19 +504,25 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const isActive = worker.status === "active";
   const heroLabel = owedAmount < 0 ? "Paid ahead" : "Owed to worker";
   const heroTone = owedAmount > 0 ? "warning" : "success";
-  const listCard = {
-    backgroundColor: theme.colors.surface1,
-    borderColor: theme.colors.border,
+  const card = (tone: "warning" | "neutral") => ({
+    borderWidth: 1.5,
     borderRadius: theme.radius.lg,
-  };
+    borderColor: theme.tones[tone].border,
+    overflow: "hidden" as const,
+    backgroundColor: theme.colors.surface1,
+  });
 
   return (
     <AppScreen>
-      {header("Worker", true)}
+      {header(
+        worker.name,
+        true,
+        `${formatPhoneDisplay(worker.phone)} · ${formatMoney(worker.dailyWage)}/day${isActive ? "" : " · Inactive"}`,
+      )}
       <ScrollView
         contentContainerStyle={[
           padH,
-          { paddingBottom: theme.spacing.xl, rowGap: theme.spacing.lg },
+          { paddingBottom: theme.spacing.xl, rowGap: theme.spacing.md },
         ]}
         refreshControl={
           <RefreshControl
@@ -525,15 +537,6 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           />
         }
       >
-        <ProfileHeader
-          name={worker.name}
-          phone={worker.phone}
-          status={{
-            label: isActive ? "Active" : "Inactive",
-            tone: isActive ? "success" : "neutral",
-          }}
-          subtext={`${formatMoney(worker.dailyWage)} per day`}
-        />
         <PeriodPicker mode="month" month={selectedMonth} onChange={setSelectedMonth} />
         <SummaryCard
           label={heroLabel}
@@ -549,21 +552,13 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           <SectionHeader title="Payments" />
           <FilterBar
             sortLabel={sortLabel}
-            onSortPress={() => setIsFilterSheetVisible(true)}
+            onPress={() => setIsFilterSheetVisible(true)}
             filterCount={realFilterCount}
-            onFiltersPress={() => setIsFilterSheetVisible(true)}
           />
           {visiblePayments.length > 0 ? (
-            <View style={[styles.listCard, listCard]}>
-              {visiblePayments.map((payment, index) => (
-                <View
-                  key={payment.id}
-                  style={
-                    index < visiblePayments.length - 1
-                      ? [styles.rowDivider, { borderBottomColor: theme.colors.border }]
-                      : undefined
-                  }
-                >
+            <View style={{ rowGap: theme.spacing.sm }}>
+              {visiblePayments.map((payment) => (
+                <View key={payment.id} style={card("warning")}>
                   <ListItem
                     title={payment.paymentType ?? "Payment"}
                     subtitle={[
@@ -573,32 +568,32 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                    value={formatMoney(payment.amount)}
+                    value={
+                      <View style={styles.paymentValue}>
+                        <AppText variant="body" weight="semibold">
+                          {formatMoney(payment.amount)}
+                        </AppText>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Notify worker about ${formatMoney(payment.amount)} payment`}
+                          hitSlop={8}
+                          onPress={() => {
+                            handleNotifyPayment(payment).catch((error) => {
+                              console.error(error);
+                              showError("Could not open WhatsApp.");
+                            });
+                          }}
+                          style={styles.notifyButton}
+                        >
+                          <AppIcon name="whatsapp" size={14} color={theme.tones.success.fg} />
+                          <AppText variant="caption" weight="semibold" tone="link">
+                            Notify
+                          </AppText>
+                        </Pressable>
+                      </View>
+                    }
                     onPress={() => handleOpenPaymentDetails(payment)}
                   />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Notify worker about ${formatMoney(payment.amount)} payment`}
-                    onPress={() => {
-                      handleNotifyPayment(payment).catch((error) => {
-                        console.error(error);
-                        showError("Could not open WhatsApp.");
-                      });
-                    }}
-                    style={[
-                      styles.notifyButton,
-                      {
-                        paddingHorizontal: theme.spacing.lg,
-                        columnGap: theme.spacing.sm,
-                        backgroundColor: theme.colors.surface1,
-                      },
-                    ]}
-                  >
-                    <AppIcon name="whatsapp" size={16} color={theme.tones.success.fg} />
-                    <AppText variant="caption" weight="semibold" tone="link">
-                      Notify worker
-                    </AppText>
-                  </Pressable>
                 </View>
               ))}
             </View>
@@ -620,16 +615,9 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         <View>
           <SectionHeader title="Sites worked" />
           {workedSites.length > 0 ? (
-            <View style={[styles.listCard, listCard]}>
-              {workedSites.map((site, index) => (
-                <View
-                  key={site.id}
-                  style={
-                    index < workedSites.length - 1
-                      ? [styles.rowDivider, { borderBottomColor: theme.colors.border }]
-                      : undefined
-                  }
-                >
+            <View style={{ rowGap: theme.spacing.sm }}>
+              {workedSites.map((site) => (
+                <View key={site.id} style={card("neutral")}>
                   <ListItem
                     leading={<Avatar name={site.name} />}
                     title={site.name}
@@ -654,6 +642,12 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         onPrimaryPress={() => setIsPaymentModalVisible(true)}
         secondaryLabel="Send statement"
         onSecondaryPress={() => setIsStatementModalVisible(true)}
+      />
+      <ActionSheet
+        visible={menuOpen}
+        title={worker?.name ?? "Worker"}
+        onClose={() => setMenuOpen(false)}
+        options={[{ label: "Edit worker", hint: "Name, phone and daily wage", onPress: () => setIsEditModalVisible(true) }]}
       />
       <WorkerFormModal
         visible={isEditModalVisible}
@@ -701,6 +695,7 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         onClose={() => setIsStatementModalVisible(false)}
         defaultPhone={worker.phone}
         recipientLabel="Worker phone"
+        subjectName={worker.name}
         currentMonth={selectedMonth}
         buildMessage={buildStatementMessage}
         onSendMessage={handleSendStatement}
@@ -754,9 +749,8 @@ export const WorkerDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  listCard: { borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth },
-  notifyButton: { minHeight: 44, flexDirection: "row", alignItems: "center" },
+  paymentValue: { alignItems: "flex-end", rowGap: 2 },
+  notifyButton: { flexDirection: "row", alignItems: "center", columnGap: 4 },
   dateRangeBar: { marginBottom: 0 },
   filterChipGroup: { marginBottom: 0 },
 });

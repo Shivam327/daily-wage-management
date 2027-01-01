@@ -53,7 +53,7 @@ export const MoreHomeScreen: React.FC<Props> = ({ navigation }) => (
           onPress={() => navigation.navigate("ImportWorkersFromContacts")}
         />
         <ListItem
-          leading={<RowIcon name="list" />}
+          leading={<RowIcon name="siteType" />}
           title="Site types"
           subtitle="Edit the types you can pick for a site"
           chevron
@@ -62,28 +62,28 @@ export const MoreHomeScreen: React.FC<Props> = ({ navigation }) => (
       </RowGroup>
       <RowGroup title="Billing">
         <ListItem
-          leading={<RowIcon name="statement" />}
+          leading={<RowIcon name="bill" />}
           title="All bills"
           subtitle="Every bill across your sites"
           chevron
           onPress={() => navigation.navigate("AllBills")}
         />
         <ListItem
-          leading={<RowIcon name="list" />}
-          title="Area templates"
-          subtitle="Standard lists to copy into a bill area"
+          leading={<RowIcon name="template" />}
+          title="Section templates"
+          subtitle="Standard lists to copy into a bill section"
           chevron
           onPress={() => navigation.navigate("BillTemplates")}
         />
         <ListItem
-          leading={<RowIcon name="money" />}
+          leading={<RowIcon name="catalogue" />}
           title="Item catalogue"
           subtitle="Items you reuse on bills"
           chevron
           onPress={() => navigation.navigate("ItemCatalogue")}
         />
         <ListItem
-          leading={<RowIcon name="statement" />}
+          leading={<RowIcon name="business" />}
           title="Business details"
           subtitle="Name and phone shown on bill PDFs"
           chevron

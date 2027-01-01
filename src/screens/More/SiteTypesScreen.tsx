@@ -201,11 +201,9 @@ export const SiteTypesScreen: React.FC<Props> = ({ navigation }) => {
               <ListItem
                 style={styles.itemMain}
                 title={item.name}
-                subtitle={
-                  item.isDefault
-                    ? "Built in, cannot be deleted"
-                    : "Added by you"
-                }
+                subtitle={item.isDefault ? "Cannot be deleted" : undefined}
+                status={item.isDefault ? { label: "Built in", tone: "neutral" } : { label: "Added by you", tone: "primary" }}
+                statusInline
               />
               {!item.isDefault && (
                 <IconButton

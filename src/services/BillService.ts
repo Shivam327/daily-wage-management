@@ -9,6 +9,7 @@ import { BillTemplateRepository } from "@/repositories/BillTemplateRepository";
 import { round2 } from "@/utils/formatters";
 import { SiteIncomeRepository } from "@/repositories/SiteIncomeRepository";
 import {
+  isBillEditable,
   billDue,
   billPaid,
   billFeet,
@@ -126,7 +127,7 @@ export const BillService = {
   ): Promise<void> {
     const bill = await BillRepository.getById(billId);
     if (!bill) throw new Error("Bill not found");
-    if (bill.status !== "draft") throw new Error("Sent bills and quotations are locked. Duplicate as a new version to edit.");
+    if (!isBillEditable(bill)) throw new Error("Sent quotations are locked. Duplicate as a new version to edit.");
     await inTransaction(async () => {
       await BillRepository.update(billId, {
         title: input.title || null,

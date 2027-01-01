@@ -57,7 +57,8 @@ export const WorkersListScreen: React.FC<Props> = ({ navigation }) => {
   const [sortKey, setSortKey] = useState<WorkerSortKey>("name-asc");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const activeFilterCount: number = sortKey === "name-asc" ? 0 : 1;
+  const activeFilterCount: number =
+    (sortKey === "name-asc" ? 0 : 1) + (statusFilter === "all" ? 0 : 1);
 
   const loadWorkers = React.useCallback(async (): Promise<void> => {
     try {
@@ -185,15 +186,7 @@ export const WorkersListScreen: React.FC<Props> = ({ navigation }) => {
           searchPlaceholder="Search by name or phone"
           sortLabel={sortLabel}
           onSortPress={() => setIsFilterSheetVisible(true)}
-          statusOptions={[
-            { key: "all", label: "All" },
-            { key: "active", label: "Active" },
-            { key: "inactive", label: "Inactive" },
-          ]}
-          statusValue={statusFilter}
-          onStatusChange={(key: string) =>
-            setStatusFilter(key as WorkerStatus | "all")
-          }
+          filterCount={activeFilterCount}
         />
       </View>
       {isLoading ? (
@@ -207,17 +200,13 @@ export const WorkersListScreen: React.FC<Props> = ({ navigation }) => {
           style={styles.list}
           contentContainerStyle={[
             styles.listContent,
+            { paddingHorizontal: theme.spacing.lg },
             { paddingBottom: theme.spacing.xxxl * 2 },
           ]}
           data={filteredWorkers}
           keyExtractor={(item) => item.id}
           ItemSeparatorComponent={() => (
-            <View
-              style={{
-                height: StyleSheet.hairlineWidth,
-                backgroundColor: theme.colors.border,
-              }}
-            />
+<View style={{ height: theme.spacing.sm }} />
           )}
           refreshControl={
             <RefreshControl
@@ -237,12 +226,15 @@ export const WorkersListScreen: React.FC<Props> = ({ navigation }) => {
                 title={item.name}
                 subtitle={formatPhoneDisplay(item.phone)}
                 leading={<Avatar name={item.name} />}
-                value={`${formatMoney(item.dailyWage)}/day`}
-                status={{
-                  label: item.status === "active" ? "Active" : "Inactive",
-                  tone: item.status === "active" ? "success" : "neutral",
+                style={{
+                  borderWidth: 1.5,
+                  borderRadius: theme.radius.lg,
+                  borderColor:
+                    theme.tones[item.status === "active" ? "success" : "neutral"].border,
+                  overflow: "hidden",
                 }}
-                statusInline
+                accessibilityLabel={`${item.name}, ${item.status === "active" ? "Active" : "Inactive"}`}
+                value={`${formatMoney(item.dailyWage)}/day`}
                 chevron
                 onPress={() =>
                   navigation.navigate("WorkerDetail", { workerId: item.id })
@@ -285,15 +277,30 @@ export const WorkersListScreen: React.FC<Props> = ({ navigation }) => {
       <FilterBottomSheet
         visible={isFilterSheetVisible}
         onClose={() => setIsFilterSheetVisible(false)}
-        title="Sort workers"
+        title="Sort & filter workers"
         hasActiveFilters={activeFilterCount > 0}
-        onReset={() => setSortKey("name-asc")}
+        onReset={() => {
+          setSortKey("name-asc");
+          setStatusFilter("all");
+        }}
       >
         <SortOptionList
           value={sortKey}
           options={WORKER_SORT_OPTIONS}
           onChange={(key: string) => setSortKey(key as WorkerSortKey)}
           label="Sort by"
+        />
+        <SortOptionList
+          value={statusFilter}
+          options={[
+            { key: "all", label: "All" },
+            { key: "active", label: "Active" },
+            { key: "inactive", label: "Inactive" },
+          ]}
+          onChange={(key: string) =>
+            setStatusFilter(key as WorkerStatus | "all")
+          }
+          label="Status"
         />
       </FilterBottomSheet>
     </AppScreen>
@@ -303,12 +310,4 @@ export const WorkersListScreen: React.FC<Props> = ({ navigation }) => {
 const styles = StyleSheet.create({
   list: { flex: 1 },
   listContent: { flexGrow: 1 },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
 });

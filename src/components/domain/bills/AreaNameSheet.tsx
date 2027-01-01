@@ -26,12 +26,12 @@ export const AreaNameSheet: React.FC<Props> = ({ visible, initialName, onClose, 
 
   const save = (): void => {
     const trimmed = name.trim();
-    if (!trimmed) return setError("Area name is required.");
+    if (!trimmed) return setError("Section name is required.");
     onSubmit(trimmed);
   };
 
   return (
-    <FormSheet visible={visible} title={initialName ? "Rename area" : "Add area"} onClose={onClose} onSave={save}>
+    <FormSheet visible={visible} title={initialName ? "Rename section" : "Add section"} onClose={onClose} onSave={save}>
       <View style={{ rowGap: theme.spacing.md }}>
         <ChipGroup
           label="Suggestions"
@@ -41,7 +41,7 @@ export const AreaNameSheet: React.FC<Props> = ({ visible, initialName, onClose, 
           onChange={setName}
         />
         <FormField
-          label="Area name"
+          label="Section name"
           errorText={error}
           inputProps={{ value: name, onChangeText: setName, placeholder: "e.g. Bedroom 1", autoCapitalize: "words" }}
         />

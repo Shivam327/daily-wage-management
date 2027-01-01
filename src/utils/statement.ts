@@ -1,13 +1,17 @@
-import { addMonthsToMonthString, formatMonthLabel } from "./date";
+import { addMonthsToMonthString, formatDisplayDate, formatMonthLabel } from "./date";
 
-export type StatementScope = "current" | "previous" | "allTime";
+export type StatementScope = "current" | "previous" | "allTime" | "custom";
+// from/to (yyyy-MM-dd, inclusive) are only used by "custom".
+export type StatementPeriod = { scope: StatementScope; from?: string; to?: string };
 export type SortKey = "date-desc" | "date-asc" | "amount-desc" | "amount-asc";
 
 export const getMonthRange = (
   month: string,
 ): { startDate: string; endDate: string } => {
   const [year, monthNumber] = month.split("-").map(Number);
-  const endDay = new Date(year, monthNumber, 0).getDate();
+  // Plain arithmetic: the Date(year, month, 0) overflow trick gave the 30th for December on-device.
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const endDay = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][monthNumber - 1];
   return {
     startDate: `${month}-01`,
     endDate: `${month}-${String(endDay).padStart(2, "0")}`,
@@ -15,17 +19,20 @@ export const getMonthRange = (
 };
 
 export const getStatementPeriod = (
-  scope: StatementScope,
+  { scope, from = "", to = "" }: StatementPeriod,
   selectedMonth: string,
 ): { targetMonth: string; period: string } => {
   const targetMonth =
     scope === "previous"
       ? addMonthsToMonthString(selectedMonth, -1)
       : selectedMonth;
-  return {
-    targetMonth,
-    period: scope === "allTime" ? "All time" : formatMonthLabel(targetMonth),
-  };
+  const period =
+    scope === "allTime"
+      ? "All time"
+      : scope === "custom"
+        ? `${formatDisplayDate(from)} - ${formatDisplayDate(to)}`
+        : formatMonthLabel(targetMonth);
+  return { targetMonth, period };
 };
 
 type Row = {
@@ -35,6 +42,10 @@ type Row = {
   paymentType?: string | null;
   category?: string | null;
 };
+
+/** Custom period: the caller loaded all-time rows; keep only from..to. Other scopes pass through. */
+export const applyCustomRange = <T extends { date: string }>(rows: T[], p: StatementPeriod): T[] =>
+  p.scope === "custom" ? rows.filter((r) => r.date >= (p.from ?? "") && r.date <= (p.to ?? "")) : rows;
 
 /** Date-range + multi-select filters (empty list = no filter), then sort. */
 export const filterSortRows = <T extends Row>(

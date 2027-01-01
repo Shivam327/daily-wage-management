@@ -22,7 +22,6 @@
     "types": [
       "react",
       "react-native",
-      "react-native-reanimated",
       "expo",
       "expo-sqlite",
       "jest"

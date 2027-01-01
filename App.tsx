@@ -1,9 +1,14 @@
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { AppState, Pressable, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import Toast from "react-native-toast-message";
 import * as SplashScreen from "expo-splash-screen";
+import * as Notifications from "expo-notifications";
+import * as Linking from "expo-linking";
+import Constants, { ExecutionEnvironment } from "expo-constants";
+import { ReminderService } from "@/services/ReminderService";
+import { refreshWidget } from "@/widget/widgetTask";
 import { RootNavigator } from "@/navigation/RootNavigator";
 import { runMigrations } from "@/db/migrations";
 import { useAppStore } from "@/store/appStore";
@@ -23,14 +28,22 @@ const ThemedStatusBar = () => {
   return <StatusBar style={theme.colors.background === darkTheme.colors.background ? "light" : "dark"} />;
 };
 
+// Show reminders as a banner even while the app is open.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+});
+
 // Keep the splash screen visible while we fetch resources
 SplashScreen.preventAutoHideAsync();
 
 // Configure splash screen animation
-SplashScreen.setOptions({
-  duration: 800,
-  fade: true,
-});
+// (setOptions is not available in Expo Go, where it only logs a warning.)
+if (Constants.executionEnvironment !== ExecutionEnvironment.StoreClient) {
+  SplashScreen.setOptions({
+    duration: 800,
+    fade: true,
+  });
+}
 
 export default function App() {
   const [isReady, setIsReady] = useState(false);
@@ -70,6 +83,27 @@ export default function App() {
       // Hide splash screen once app is ready
       SplashScreen.hideAsync();
     }
+  }, [isReady]);
+
+  // Reminders: rebuild the schedule on start, and open the right screen when one is tapped.
+  // A tap that cold-starts the app behind the PIN screen just lands on Home after unlock.
+  useEffect(() => {
+    if (!isReady) return;
+    void ReminderService.sync();
+    const open = (response: Notifications.NotificationResponse | null): void => {
+      const path = response?.notification.request.content.data?.path;
+      if (typeof path === "string") void Linking.openURL(Linking.createURL(path));
+    };
+    void Notifications.getLastNotificationResponseAsync().then(open);
+    const sub = Notifications.addNotificationResponseReceivedListener(open);
+    // Keep the home-screen widget fresh: re-render it whenever the app goes to background.
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "background") void refreshWidget();
+    });
+    return () => {
+      sub.remove();
+      appState.remove();
+    };
   }, [isReady]);
 
   if (initError) {

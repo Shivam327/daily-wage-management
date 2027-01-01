@@ -7,6 +7,9 @@ export interface SectionHeaderProps {
   title: string;
   actionLabel?: string;
   onActionPress?: () => void;
+  /** Optional second action, shown to the left of the main one. */
+  secondaryLabel?: string;
+  onSecondaryPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -14,6 +17,8 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
   title,
   actionLabel,
   onActionPress,
+  secondaryLabel,
+  onSecondaryPress,
   style,
 }) => {
   const { theme } = useAppTheme();
@@ -22,6 +27,18 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
       <AppText variant="title" weight="semibold" accessibilityRole="header" style={styles.title}>
         {title}
       </AppText>
+      {secondaryLabel && onSecondaryPress ? (
+        <Pressable
+          onPress={onSecondaryPress}
+          accessibilityRole="button"
+          accessibilityLabel={secondaryLabel}
+          style={styles.action}
+        >
+          <AppText variant="body" weight="semibold" tone="link">
+            {secondaryLabel}
+          </AppText>
+        </Pressable>
+      ) : null}
       {actionLabel && onActionPress ? (
         <Pressable
           onPress={onActionPress}

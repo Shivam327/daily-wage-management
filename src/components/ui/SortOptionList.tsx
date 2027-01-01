@@ -33,11 +33,7 @@ export const SortOptionList: React.FC<SortOptionListProps> = ({
       <View
         style={[
           styles.list,
-          {
-            borderColor: theme.colors.border,
-            borderRadius: theme.radius.md,
-            marginTop: label ? theme.spacing.sm : 0,
-          },
+          { borderColor: theme.colors.border, borderRadius: theme.radius.md, marginTop: label ? theme.spacing.sm : 0 },
         ]}
       >
         {options.map((item, index) => {
@@ -59,28 +55,16 @@ export const SortOptionList: React.FC<SortOptionListProps> = ({
                     : selected
                       ? theme.tones.primary.bg
                       : "transparent",
-                  borderBottomWidth:
-                    index < options.length - 1 ? StyleSheet.hairlineWidth : 0,
+                  borderBottomWidth: index < options.length - 1 ? StyleSheet.hairlineWidth : 0,
                   borderBottomColor: theme.colors.border,
                 },
               ]}
             >
-              <AppText
-                variant="body"
-                weight={selected ? "semibold" : "regular"}
-                numberOfLines={1}
-                style={styles.label}
-              >
+              <AppText variant="body" weight={selected ? "semibold" : "regular"} numberOfLines={1} style={styles.label}>
                 {item.label}
               </AppText>
               <View style={styles.check}>
-                {selected ? (
-                  <AppIcon
-                    name="check"
-                    size={20}
-                    color={theme.colors.primary}
-                  />
-                ) : null}
+                {selected ? <AppIcon name="check" size={20} color={theme.colors.primary} /> : null}
               </View>
             </Pressable>
           );

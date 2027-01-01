@@ -1,4 +1,4 @@
-import { MetaRepository } from "@/repositories";
+import { MetaRepository } from "@/repositories/MetaRepository";
 
 const OWNER_NAME_KEY = "ownerName";
 

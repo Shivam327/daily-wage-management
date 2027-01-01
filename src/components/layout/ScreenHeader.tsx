@@ -69,6 +69,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
           icon={<AppIcon name={a.icon} size={22} color={theme.colors.textPrimary} />}
           onPress={a.onPress}
           accessibilityLabel={a.accessibilityLabel}
+          variant="outline"
         />
       ))}
       {onOverflowPress ? (
@@ -76,6 +77,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
           icon={<AppIcon name="more" size={22} color={theme.colors.textPrimary} />}
           onPress={onOverflowPress}
           accessibilityLabel="More options"
+          variant="outline"
         />
       ) : null}
     </View>

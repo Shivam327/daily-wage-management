@@ -13,6 +13,7 @@ interface SiteIncomeModalProps {
     billId?: string | null;
   } | null;
   billOptions?: { key: string; label: string }[];
+  defaultBillId?: string | null;
   onSave: (payload: {
     amount: number;
     date: string;

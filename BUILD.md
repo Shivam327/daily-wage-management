@@ -74,6 +74,25 @@ eas build --platform android --profile internal
 - Suitable for internal testing
 - Can be installed directly on devices
 
+## Local APK Build (no EAS)
+
+Builds a sideloadable release APK on this machine. It is signed with the debug key (fine for installing directly, not for the Play Store) and contains only the two ARM builds, so it installs on any ARM phone.
+
+```bash
+npx expo prebuild --platform android --no-install   # creates the gitignored android/ folder
+cd android
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+NODE_ENV=production ./gradlew assembleRelease \
+  -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
+  -Pandroid.enableShrinkResourcesInReleaseBuilds=true
+# output: android/app/build/outputs/apk/release/app-release.apk
+```
+
+- Needs Android SDK platform 37.0, build-tools 37.0.0, NDK 27.1.12297006 and CMake 3.22.1 (`sdkmanager`).
+- Behind a TLS-inspecting proxy (for example Cisco Umbrella) Java rejects the proxy certificate: copy the JDK `cacerts` to a private file, import the proxy root with `keytool`, and pass it with `JAVA_TOOL_OPTIONS="-Djavax.net.ssl.trustStore=<file> -Djavax.net.ssl.trustStorePassword=changeit"`.
+- Check the result: `unzip -l app-release.apk | grep "lib/"` should list only `arm64-v8a` and `armeabi-v7a`.
+
 ## Version Management
 
 Before each release, update version numbers in `app.json`:

@@ -30,7 +30,17 @@ export type AppIconName =
   | "close"
   | "check"
   | "search"
-  | "lock";
+  | "lock"
+  | "template"
+  | "catalogue"
+  | "business"
+  | "bill"
+  | "siteType"
+  | "income"
+  | "expense"
+  | "backup"
+  | "restore"
+  | "info";
 
 export interface AppIconProps {
   name: AppIconName;
@@ -38,7 +48,11 @@ export interface AppIconProps {
   color?: string;
 }
 
-export const AppIcon: React.FC<AppIconProps> = ({ name, size = 20, color }) => {
+export const AppIcon: React.FC<AppIconProps> = ({
+  name,
+  size = 20,
+  color,
+}) => {
   const { theme } = useAppTheme();
 
   const map: Record<AppIconName, string> = {
@@ -70,6 +84,16 @@ export const AppIcon: React.FC<AppIconProps> = ({ name, size = 20, color }) => {
     check: "checkmark-circle",
     search: "search-outline",
     lock: "lock-closed-outline",
+    template: "layers-outline",
+    catalogue: "pricetags-outline",
+    business: "storefront-outline",
+    bill: "receipt-outline",
+    siteType: "apps-outline",
+    income: "arrow-down-circle-outline",
+    expense: "arrow-up-circle-outline",
+    backup: "cloud-upload-outline",
+    restore: "cloud-download-outline",
+    info: "information-circle-outline",
   };
 
   return (
@@ -80,3 +104,5 @@ export const AppIcon: React.FC<AppIconProps> = ({ name, size = 20, color }) => {
     />
   );
 };
+
+

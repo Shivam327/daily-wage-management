@@ -2,16 +2,18 @@ import {
   AppButton,
   AppIcon,
   AppScreen,
-  ChipGroup,
   ConfirmModal,
   EmptyState,
   FAB,
+  AppInput,
+  AppText,
   FormField,
   FormSheet,
-  IconButton,
   ListItem,
   ScreenHeader,
   SegmentedControl,
+  SelectionBar,
+  SelectionToolbar,
   showError,
   showSuccess,
   SkeletonRow,
@@ -19,6 +21,7 @@ import {
 import type { BillCatalogItem } from "@/models";
 import { BillCatalogRepository } from "@/repositories";
 import { SelectTick } from "@/components/domain/bills/CataloguePickerSheet";
+import { CAPTION_TONE } from "@/components/domain/bills/SiteBillsTab";
 import { BusinessDetailsService, MEASURE_DEFAULTS, type BillLabels } from "@/services/BusinessDetailsService";
 import { useAppTheme } from "@/theme";
 import { formatBillMoney } from "@/utils/formatters";
@@ -39,7 +42,6 @@ export const ItemCatalogueScreen: React.FC<Props> = ({ navigation }) => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [pendingDelete, setPendingDelete] = useState<BillCatalogItem | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [sheet, setSheet] = useState<{ editing: BillCatalogItem | null } | null>(null);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Kind>("point");
@@ -153,10 +155,7 @@ export const ItemCatalogueScreen: React.FC<Props> = ({ navigation }) => {
 
   return (
     <AppScreen>
-      <ScreenHeader
-        title={selected ? `${picked.length} selected` : "Item catalogue"}
-        onBack={() => (selected ? setSelected(null) : navigation.goBack())}
-      />
+      <ScreenHeader title="Item catalogue" onBack={() => navigation.goBack()} />
       {loading ? (
         <View style={pad}>
           {[0, 1, 2].map((k) => (
@@ -170,26 +169,24 @@ export const ItemCatalogueScreen: React.FC<Props> = ({ navigation }) => {
           contentContainerStyle={[pad, rows.length === 0 && styles.emptyContent, { paddingBottom: selected ? 120 : 96 }]}
           ListHeaderComponent={
             items.length ? (
-              <View style={{ paddingBottom: theme.spacing.md }}>
-                <FormField
-                  label="Search"
-                  inputProps={{ value: search, onChangeText: setSearch, placeholder: "Search items" }}
-                />
-                {selected ? (
-                  <View style={styles.headerActions}>
-                    <AppButton title="Select all" variant="ghost" size="sm" onPress={() => setSelected(rows.map((r) => r.id))} />
-                    <AppButton title="Clear" variant="ghost" size="sm" onPress={() => setSelected([])} />
-                  </View>
-                ) : null}
-                <ChipGroup
+              <View style={{ paddingBottom: theme.spacing.md, rowGap: theme.spacing.md }}>
+                <AppInput value={search} onChangeText={setSearch} placeholder="Search items" returnKeyType="search" />
+                <SegmentedControl
                   options={[
-                    { key: "all", label: "All" },
-                    { key: "point", label: labels.measure1Label },
-                    { key: "foot", label: labels.measure2Label },
+                    { value: "all", label: "All" },
+                    { value: "point", label: labels.measure1Label },
+                    { value: "foot", label: labels.measure2Label },
                   ]}
                   value={filter}
                   onChange={setFilter}
-                  containerStyle={{ paddingTop: theme.spacing.sm }}
+                />
+                <SelectionToolbar
+                  title={`Items (${rows.length})`}
+                  selecting={!!selected}
+                  count={picked.length}
+                  onStart={() => setSelected([])}
+                  onSelectAll={() => setSelected(rows.map((r) => r.id))}
+                  onDone={() => setSelected(null)}
                 />
               </View>
             ) : undefined
@@ -213,26 +210,18 @@ export const ItemCatalogueScreen: React.FC<Props> = ({ navigation }) => {
               />
             )
           }
-          ListFooterComponent={
-            items.length ? (
-              <View style={{ rowGap: theme.spacing.sm, marginTop: theme.spacing.lg }}>
-                <AppButton title="Clear all" variant="danger" fullWidth onPress={() => setConfirmClear(true)} />
-              </View>
-            ) : undefined
-          }
+          ItemSeparatorComponent={() => <View style={{ height: theme.spacing.sm }} />}
           renderItem={({ item }) => {
             const on = picked.includes(item.id);
-            const main = (
-              <ListItem
-                style={styles.itemMain}
-                title={item.name}
-                status={{ label: item.kind === "foot" ? labels.measure2Label : labels.measure1Label, tone: item.kind === "foot" ? "warning" : "primary" }}
-                statusInline
-                subtitle={item.defaultRate ? `${formatBillMoney(item.defaultRate)} per ${item.kind === "foot" ? labels.measure2Unit : labels.measure1Unit}` : "Set price"}
-              />
-            );
+            const foot = item.kind === "foot";
+            const tone = foot ? "warning" : "primary";
             return (
-              <View style={[styles.itemRow, { backgroundColor: theme.colors.surface1 }]}>
+              <View
+                style={[
+                  styles.card,
+                  { borderRadius: theme.radius.lg, borderColor: theme.tones[tone].border, backgroundColor: theme.colors.surface1 },
+                ]}
+              >
                 <Pressable
                   style={styles.itemPress}
                   accessibilityRole="button"
@@ -247,50 +236,31 @@ export const ItemCatalogueScreen: React.FC<Props> = ({ navigation }) => {
                     </View>
                   ) : null}
                   <View style={styles.itemMain} pointerEvents="none">
-                    {main}
+                    <ListItem
+                      title={item.name}
+                      subtitle={item.defaultRate ? `${formatBillMoney(item.defaultRate)} per ${foot ? labels.measure2Unit : labels.measure1Unit}` : "Set price"}
+                      value={
+                        <AppText variant="caption" weight="semibold" tone={CAPTION_TONE[tone]}>
+                          {foot ? labels.measure2Label : labels.measure1Label}
+                        </AppText>
+                      }
+                    />
                   </View>
                 </Pressable>
-                {selected ? null : (
-                  <IconButton
-                    icon={<AppIcon name="delete" size={22} color={theme.colors.error} />}
-                    accessibilityLabel={`Delete ${item.name}`}
-                    onPress={() => setPendingDelete(item)}
-                  />
-                )}
               </View>
             );
           }}
         />
       )}
       {selected ? (
-        <View
-          style={[
-            styles.bulkBar,
-            { backgroundColor: theme.colors.surface1, borderTopColor: theme.colors.border, padding: theme.spacing.md, columnGap: theme.spacing.sm },
+        <SelectionBar
+          count={picked.length}
+          actions={[
+            { label: "Delete", variant: "danger", onPress: () => setConfirmBulkDelete(true) },
+            { label: "Set price", onPress: () => { setBulkPrice(""); setBulkSheet("price"); } },
+            { label: "Change type", onPress: () => { setBulkKind("point"); setBulkSheet("kind"); } },
           ]}
-        >
-          <AppButton title="Delete" variant="danger" disabled={!picked.length} style={styles.itemMain} onPress={() => setConfirmBulkDelete(true)} />
-          <AppButton
-            title="Set price"
-            variant="secondary"
-            disabled={!picked.length}
-            style={styles.itemMain}
-            onPress={() => {
-              setBulkPrice("");
-              setBulkSheet("price");
-            }}
-          />
-          <AppButton
-            title="Change type"
-            variant="secondary"
-            disabled={!picked.length}
-            style={styles.itemMain}
-            onPress={() => {
-              setBulkKind("point");
-              setBulkSheet("kind");
-            }}
-          />
-        </View>
+        />
       ) : (
         <FAB
           label="Add item"
@@ -362,6 +332,17 @@ export const ItemCatalogueScreen: React.FC<Props> = ({ navigation }) => {
             helperText={`Rupees per ${kind === "foot" ? labels.measure2Unit : labels.measure1Unit}. Copied onto new bill lines.`}
             inputProps={{ value: rateText, onChangeText: setRateText, keyboardType: "decimal-pad" }}
           />
+          {sheet?.editing ? (
+            <AppButton
+              title="Delete item"
+              variant="dangerOutline"
+              style={{ alignSelf: "stretch" }}
+              onPress={() => {
+                setPendingDelete(sheet.editing);
+                setSheet(null);
+              }}
+            />
+          ) : null}
         </View>
       </FormSheet>
       <ConfirmModal
@@ -377,25 +358,13 @@ export const ItemCatalogueScreen: React.FC<Props> = ({ navigation }) => {
           if (target) void run(() => BillCatalogRepository.delete(target.id), "Item removed.", "Could not remove item.");
         }}
       />
-      <ConfirmModal
-        visible={confirmClear}
-        title="Clear all items?"
-        message="Every catalogue item will be removed. Existing bills keep their copy."
-        confirmLabel="Clear all"
-        variant="destructive"
-        onCancel={() => setConfirmClear(false)}
-        onConfirm={() => {
-          setConfirmClear(false);
-          void run(() => BillCatalogRepository.clearAll(), "Catalogue cleared.", "Could not clear items.");
-        }}
-      />
     </AppScreen>
   );
 };
 
 const styles = StyleSheet.create({
   emptyContent: { flexGrow: 1, justifyContent: "center" },
-  itemRow: { flexDirection: "row", alignItems: "center" },
+  card: { overflow: "hidden", borderWidth: 1.5 },
   itemPress: { flex: 1, flexDirection: "row", alignItems: "center" },
   itemMain: { flex: 1 },
   headerActions: { flexDirection: "row" },

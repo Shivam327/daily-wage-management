@@ -16,6 +16,7 @@ export interface SummaryCardProps {
   value: string;
   tone?: TextTone; // colour of the value; in hero only success/error apply (light tints), else white
   stats?: SummaryStat[]; // up to 3
+  footer?: React.ReactNode; // replaces stats: custom content under the divider
   variant?: "default" | "hero"; // hero = deep blue with onPrimary text
   style?: StyleProp<ViewStyle>;
 }
@@ -25,6 +26,7 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
   value,
   tone = "primary",
   stats,
+  footer,
   variant = "default",
   style,
 }) => {
@@ -52,7 +54,18 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({
       >
         {value}
       </AppText>
-      {shown.length > 0 ? (
+      {footer ? (
+        <View
+          style={{
+            marginTop: theme.spacing.md,
+            paddingTop: theme.spacing.md,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: theme.colors.border,
+          }}
+        >
+          {footer}
+        </View>
+      ) : shown.length > 0 ? (
         <View
           style={[
             styles.stats,

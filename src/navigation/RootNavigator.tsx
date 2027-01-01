@@ -1,5 +1,6 @@
 import React from "react";
-import { NavigationContainer, NavigatorScreenParams } from "@react-navigation/native";
+import * as Linking from "expo-linking";
+import { NavigationContainer, NavigatorScreenParams, type LinkingOptions } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { AppTabBar } from "@/navigation/AppTabBar";
@@ -35,7 +36,7 @@ type WorkersStackParamList = {
 };
 
 type SitesStackParamList = {
-  SitesList: undefined;
+  SitesList: { status?: "active" | "completed" | "on_hold" } | undefined;
   SiteDetail: { siteId: string };
   BillDetail: { billId: string };
   BillEditor: { billId: string };
@@ -57,7 +58,7 @@ type MoreStackParamList = {
 
 export type RootTabParamList = {
   Home: undefined;
-  Attendance: undefined;
+  Attendance: { view?: "site" | "worker"; filter?: "present" | "absent" | "all" } | undefined;
   WorkersStack: NavigatorScreenParams<WorkersStackParamList> | undefined;
   SitesStack: NavigatorScreenParams<SitesStackParamList> | undefined;
   MoreStack: NavigatorScreenParams<MoreStackParamList> | undefined;
@@ -103,9 +104,21 @@ const MoreStackNavigator = () => (
   </MoreStack.Navigator>
 );
 
+// Deep links (notification taps, widget buttons): contractorflow://attendance | home | bills
+const linking: LinkingOptions<RootTabParamList> = {
+  prefixes: [Linking.createURL("/")],
+  config: {
+    screens: {
+      [ROOT_TAB_ROUTES.home]: { path: "home", parse: { quickAdd: String } },
+      [ROOT_TAB_ROUTES.attendance]: "attendance",
+      [ROOT_TAB_ROUTES.moreStack]: { screens: { [MORE_STACK_ROUTES.allBills]: "bills" } },
+    },
+  },
+};
+
 export const RootNavigator: React.FC = () => {
   return (
-    <NavigationContainer>
+    <NavigationContainer linking={linking}>
       <Tab.Navigator
         initialRouteName={ROOT_TAB_ROUTES.home}
         tabBar={(props) => <AppTabBar {...props} />}

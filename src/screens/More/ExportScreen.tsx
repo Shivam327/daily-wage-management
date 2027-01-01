@@ -1,6 +1,7 @@
+import { RowIcon } from "@/screens/Settings/RowGroup";
 import {
+  ActionSheet,
   AppCard,
-  AppIcon,
   AppScreen,
   AppText,
   ListItem,
@@ -22,6 +23,7 @@ import { getCurrentMonth } from "@/utils/date";
 import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import { saveToDevice, type DeliverMode } from "@/services/FileSaveService";
 import React, { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -49,16 +51,19 @@ const buildCsv = (
   return [headerRow, ...csvRows].join("\n");
 };
 
-const shareCsvFile = async (fileName: string, csv: string): Promise<void> => {
+// Returns the folder name when saved, null when shared or the save was cancelled.
+const deliverCsvFile = async (fileName: string, csv: string, mode: DeliverMode): Promise<string | null> => {
   const baseDir = Paths.document ?? Paths.cache;
   const file = new File(baseDir, fileName);
   await file.write(csv);
+  if (mode === "save") return saveToDevice(file.uri, fileName, "text/csv");
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(file.uri, {
       mimeType: "text/csv",
       dialogTitle: "Export CSV",
     });
   }
+  return null;
 };
 
 export const ExportScreen: React.FC<Props> = ({ navigation }) => {
@@ -66,7 +71,22 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
     useState<string>(getCurrentMonth());
   const [exportingType, setExportingType] = useState<ExportingType>(null);
   const [lastExport, setLastExport] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ name: string; csv: string; done: string } | null>(null);
   const { theme } = useAppTheme();
+
+  const deliver = async (mode: DeliverMode): Promise<void> => {
+    if (!pending) return;
+    try {
+      const folder = await deliverCsvFile(pending.name, pending.csv, mode);
+      if (mode === "save" && !folder) return;
+      const message = folder ? `Saved to ${folder}.` : pending.done;
+      showSuccess(message);
+      setLastExport(message);
+    } catch (error) {
+      console.error(error);
+      showError("Could not export the file.");
+    }
+  };
 
   const runExport = async (
     type: Exclude<ExportingType, null>,
@@ -102,9 +122,7 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
             income.description ?? "",
           ]),
         );
-        await shareCsvFile(`site_income_${monthForExport}.csv`, csv);
-        showSuccess(`Income file for ${monthForExport} is ready.`);
-        setLastExport(`Income file for ${monthForExport} is ready.`);
+        setPending({ name: `site_income_${monthForExport}.csv`, csv, done: `Income file for ${monthForExport} is ready.` });
       } catch (error) {
         console.error(error);
         showError("Could not export income.");
@@ -130,9 +148,7 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
             expense.description ?? "",
           ]),
         );
-        await shareCsvFile(`site_expenses_${monthForExport}.csv`, csv);
-        showSuccess(`Expenses file for ${monthForExport} is ready.`);
-        setLastExport(`Expenses file for ${monthForExport} is ready.`);
+        setPending({ name: `site_expenses_${monthForExport}.csv`, csv, done: `Expenses file for ${monthForExport} is ready.` });
       } catch (error) {
         console.error(error);
         showError("Could not export expenses.");
@@ -163,9 +179,7 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
             payment.description ?? "",
           ]),
         );
-        await shareCsvFile(`worker_payments_${monthForExport}.csv`, csv);
-        showSuccess(`Worker payments file for ${monthForExport} is ready.`);
-        setLastExport(`Worker payments file for ${monthForExport} is ready.`);
+        setPending({ name: `worker_payments_${monthForExport}.csv`, csv, done: `Worker payments file for ${monthForExport} is ready.` });
       } catch (error) {
         console.error(error);
         showError("Could not export worker payments.");
@@ -236,9 +250,7 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
               key={row.type}
               title={exportingType === row.type ? "Preparing file..." : row.title}
               subtitle={row.subtitle}
-              leading={
-                <AppIcon name="export" size={24} color={theme.colors.primary} />
-              }
+              leading={<RowIcon name="export" />}
               chevron
               onPress={exportingType ? undefined : row.run}
               style={
@@ -263,6 +275,15 @@ export const ExportScreen: React.FC<Props> = ({ navigation }) => {
           </AppText>
         ) : null}
       </View>
+      <ActionSheet
+        visible={!!pending}
+        title="Export file"
+        onClose={() => setPending(null)}
+        options={[
+          { label: "Share", hint: "Send it from another app", onPress: () => void deliver("share") },
+          { label: "Save to device", hint: "Keep a copy in a folder you choose", onPress: () => void deliver("save") },
+        ]}
+      />
     </AppScreen>
   );
 };

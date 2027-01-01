@@ -1,4 +1,4 @@
-import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { format } from "date-fns";
 import React, { useState } from "react";
 import { Pressable, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
@@ -109,11 +109,10 @@ export const PeriodPicker: React.FC<PeriodPickerProps> = (props) => {
 
   if (props.mode === "range") {
     const { fromDate, toDate: to, onChangeFrom, onChangeTo, minDate, maxDate, style } = props;
-    const handle = (_e: DateTimePickerEvent, selected?: Date): void => {
+    const handle = (_e: unknown, selected: Date): void => {
       const t = target;
       setTarget(null);
-      if (!selected || !t) return;
-      (t === "to" ? onChangeTo : onChangeFrom)(format(selected, "yyyy-MM-dd"));
+      if (t) (t === "to" ? onChangeTo : onChangeFrom)(format(selected, "yyyy-MM-dd"));
     };
     return (
       <View style={[styles.row, { columnGap: theme.spacing.sm }, style]}>
@@ -137,7 +136,8 @@ export const PeriodPicker: React.FC<PeriodPickerProps> = (props) => {
             value={toDate(target === "to" ? to : fromDate) ?? new Date()}
             minimumDate={toDate(minDate)}
             maximumDate={toDate(maxDate)}
-            onChange={handle}
+            onValueChange={handle}
+            onDismiss={() => setTarget(null)}
           />
         ) : null}
       </View>
@@ -176,7 +176,7 @@ export const PeriodPicker: React.FC<PeriodPickerProps> = (props) => {
         },
       ]}
     >
-      <AppIcon name="calendar" size={16} color={theme.tones.primary.fg} />
+      <AppIcon name="calendar" size={14} color={theme.tones.primary.fg} />
       <AppText variant="body" weight="semibold" numberOfLines={1} style={{ color: theme.tones.primary.fg }}>
         {formatMonthLabel(month)}
       </AppText>
@@ -202,6 +202,8 @@ export const PeriodPicker: React.FC<PeriodPickerProps> = (props) => {
       <IconButton
         icon={<AppIcon name="back" size={20} color={theme.colors.textPrimary} />}
         onPress={() => onChange(addMonthsToMonthString(month, -1))}
+        variant="outline"
+        style={styles.arrow}
         accessibilityLabel="Previous month"
       />
       {monthChip}
@@ -209,7 +211,8 @@ export const PeriodPicker: React.FC<PeriodPickerProps> = (props) => {
         icon={<AppIcon name="forward" size={20} color={theme.colors.textPrimary} />}
         onPress={() => onChange(addMonthsToMonthString(month, 1))}
         disabled={atCurrent}
-        style={atCurrent ? styles.dimmed : undefined}
+        variant="outline"
+        style={[styles.arrow, atCurrent && styles.dimmed]}
         accessibilityLabel="Next month"
       />
       {grid}
@@ -220,14 +223,15 @@ export const PeriodPicker: React.FC<PeriodPickerProps> = (props) => {
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", justifyContent: "center" },
   monthChip: {
-    minWidth: 176,
-    height: 44,
+    minWidth: 148,
+    height: 36,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
   },
   rangeChip: { flex: 1 },
+  arrow: { width: 36, height: 36 },
   dimmed: { opacity: 0.25 },
   yearRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   year: { textAlign: "center" },

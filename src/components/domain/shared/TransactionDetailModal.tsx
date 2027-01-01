@@ -8,7 +8,7 @@ import type { ToneName } from "@/theme/theme";
 import { formatDateLong, formatMoney } from "@/utils/formatters";
 import { format, parseISO } from "date-fns";
 import React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 type TransactionType = "income" | "expense" | "payment";
 
@@ -92,17 +92,15 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
               <AppButton title="Edit" variant="secondary" size="lg" fullWidth onPress={onEdit} />
             ) : null}
             {onDelete ? (
-              <Pressable
-                onPress={onDelete}
+              <AppButton
+                title={isDeleting ? "Deleting..." : "Delete"}
+                variant="dangerOutline"
+                size="lg"
+                fullWidth
                 disabled={isDeleting}
-                accessibilityRole="button"
+                onPress={onDelete}
                 accessibilityLabel="Delete transaction"
-                style={[styles.delete, { marginTop: theme.spacing.sm, opacity: isDeleting ? 0.5 : 1 }]}
-              >
-                <AppText variant="body" weight="semibold" tone="error">
-                  {isDeleting ? "Deleting..." : "Delete"}
-                </AppText>
-              </Pressable>
+              />
             ) : null}
           </View>
         }
@@ -164,5 +162,4 @@ const styles = StyleSheet.create({
   },
   label: { width: "34%" },
   value: { flex: 1, textAlign: "right" },
-  delete: { minHeight: 44, alignItems: "center", justifyContent: "center" },
 });

@@ -7,6 +7,8 @@ export interface IconButtonProps {
   onPress: () => void;
   accessibilityLabel: string;
   disabled?: boolean;
+  /** "outline" = bordered surface chip, for standalone actions like the overflow (⋯) menu. */
+  variant?: "plain" | "outline";
   style?: StyleProp<ViewStyle>;
 }
 
@@ -15,6 +17,7 @@ export const IconButton: React.FC<IconButtonProps> = ({
   onPress,
   accessibilityLabel,
   disabled = false,
+  variant = "plain",
   style,
 }) => {
   const { theme } = useAppTheme();
@@ -29,7 +32,8 @@ export const IconButton: React.FC<IconButtonProps> = ({
         styles.base,
         {
           borderRadius: theme.radius.pill,
-          backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+          backgroundColor: pressed ? theme.colors.surface2 : variant === "outline" ? theme.colors.surface : "transparent",
+          ...(variant === "outline" ? { borderWidth: 1, borderColor: theme.colors.border, width: 40, height: 40 } : null),
           opacity: disabled ? 0.5 : 1,
         },
         style,

@@ -3,16 +3,9 @@ import { ChipGroup } from "@/components/ui/ChipGroup";
 import { DateField } from "@/components/ui/DateField";
 import { SelectField } from "@/components/ui/SelectField";
 import { FormField } from "@/components/ui/FormField";
-import {
-  EXPENSE_CATEGORIES,
-  PAYMENT_MODES,
-  PAYMENT_TYPES,
-} from "@/constants/financial";
+import { EXPENSE_CATEGORIES, PAYMENT_MODES, PAYMENT_TYPES } from "@/constants/financial";
 import { useAppTheme } from "@/theme/ThemeProvider";
-import {
-  validateAmountIsPositive,
-  validateDateFormat,
-} from "@/utils/validation";
+import { validateAmountIsPositive, validateDateFormat } from "@/utils/validation";
 import { format } from "date-fns";
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
@@ -34,6 +27,7 @@ export interface SiteTransactionModalProps {
   initialValues?: SiteTransactionValues | null;
   // Income only: bills this payment can be tied to. Omit to hide the picker (e.g. when the bill is already known).
   billOptions?: { key: string; label: string }[];
+  defaultBillId?: string | null; // preselected when adding (not editing)
   onSave: (payload: {
     amount: number;
     date: string;
@@ -59,6 +53,7 @@ export const SiteTransactionModal: React.FC<SiteTransactionModalProps> = ({
   onClose,
   initialValues = null,
   billOptions,
+  defaultBillId = null,
   onSave,
 }) => {
   const { theme } = useAppTheme();
@@ -81,11 +76,11 @@ export const SiteTransactionModal: React.FC<SiteTransactionModalProps> = ({
     setPaymentType(initialValues?.paymentType ?? null);
     setCategory(initialValues?.category ?? null);
     setDescription(initialValues?.description ?? "");
-    setBillId(initialValues?.billId ?? null);
+    setBillId(initialValues ? (initialValues.billId ?? null) : defaultBillId);
     setAmountError(undefined);
     setDateError(undefined);
     setSaveError(undefined);
-  }, [initialValues]);
+  }, [initialValues, defaultBillId]);
 
   useEffect(() => {
     if (visible) resetForm();
@@ -117,9 +112,7 @@ export const SiteTransactionModal: React.FC<SiteTransactionModalProps> = ({
       });
       handleClose();
     } catch (error) {
-      setSaveError(
-        error instanceof Error ? error.message : `Could not save ${kind}.`,
-      );
+      setSaveError(error instanceof Error ? error.message : `Could not save ${kind}.`);
     } finally {
       setIsSaving(false);
     }
@@ -128,8 +121,7 @@ export const SiteTransactionModal: React.FC<SiteTransactionModalProps> = ({
   const editing = !!initialValues;
   const title = `${editing ? "Edit" : "Add"} ${kind}`;
   const gap = theme.spacing.lg;
-  const pick = (set: (v: string | null) => void) => (key: string) =>
-    set(key || null);
+  const pick = (set: (v: string | null) => void) => (key: string) => set(key || null);
 
   return (
     <FormSheet
@@ -168,11 +160,7 @@ export const SiteTransactionModal: React.FC<SiteTransactionModalProps> = ({
         />
         <FormField
           label="Description (optional)"
-          inputProps={{
-            value: description,
-            onChangeText: setDescription,
-            placeholder: "Add a note",
-          }}
+          inputProps={{ value: description, onChangeText: setDescription, placeholder: "Add a note" }}
         />
         {kind === "income" ? (
           <>
@@ -189,13 +177,7 @@ export const SiteTransactionModal: React.FC<SiteTransactionModalProps> = ({
               options={toOptions(PAYMENT_TYPES)}
             />
             {billOptions?.length ? (
-              <SelectField
-                label="Bill (optional)"
-                value={billId}
-                onChange={setBillId}
-                options={billOptions}
-                noneLabel="None"
-              />
+              <SelectField label="Bill (optional)" value={billId} onChange={setBillId} options={billOptions} noneLabel="None" />
             ) : null}
           </>
         ) : (

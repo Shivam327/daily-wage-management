@@ -109,6 +109,10 @@ export const billPaid = (income: { amount: number }[]): number =>
 // negative when overpaid
 export const billDue = (total: number, paid: number): number => round2(total - paid);
 
+// Bills keep growing after they are sent; only a sent quotation is a fixed offer.
+export const isBillEditable = (bill: Pick<Bill, "status" | "docType">): boolean =>
+  bill.status === "draft" || bill.docType === "bill";
+
 export const deriveBillStatus = (status: Bill["status"], total: number, paid: number): BillDisplayStatus => {
   if (status === "draft") return "draft";
   if (total > 0 && paid >= total) return "paid";
@@ -128,3 +132,13 @@ export const nextBillNumber = (existingNumbers: string[], year: number, prefix =
 let idCounter = 0;
 // Date.now() alone collides when a loop inserts many rows in one millisecond.
 export const newBillId = (prefix: string): string => `${prefix}-${Date.now()}-${idCounter++}`;
+
+type TotalsRow = { bill: { docType: string }; status: string; total: number; paid: number };
+
+// Drafts are not billed yet and quotations are not money owed, so totals count sent bills only.
+export const billTotals = (rows: TotalsRow[]): { billed: number; received: number; balance: number; any: boolean } => {
+  const sent = rows.filter((r) => r.status !== "draft" && r.bill.docType !== "quotation");
+  const billed = round2(sent.reduce((s, r) => s + r.total, 0));
+  const received = round2(sent.reduce((s, r) => s + r.paid, 0));
+  return { billed, received, balance: round2(billed - received), any: sent.length > 0 };
+};

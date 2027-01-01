@@ -17,6 +17,11 @@ export function formatMoney(amount: number | null | undefined): string {
   }).format(amount);
 }
 
+/** "1 day" / "2 days" */
+export function formatDays(n: number): string {
+  return `${n} ${n === 1 ? "day" : "days"}`;
+}
+
 /** Bills only: like formatMoney but keeps paise when present, so printed lines add up exactly. */
 export function formatBillMoney(amount: number | null | undefined): string {
   if (amount == null || isNaN(Number(amount))) return "₹ 0";
@@ -55,3 +60,10 @@ export function formatDateLong(iso: string): string {
   const mon = d.toLocaleDateString("en-GB", { month: "short" });
   return `${day}, ${d.getDate()} ${mon} ${d.getFullYear()}`;
 }
+
+/** File-name safe text: invalid characters become spaces, runs of spaces collapse, capped at 80 chars. */
+export const safeFileName = (name: string): string =>
+  name.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+
+export const statementFileName = (subject: string, period: string): string =>
+  `${safeFileName(`Statement - ${subject} - ${period}`)}.pdf`;

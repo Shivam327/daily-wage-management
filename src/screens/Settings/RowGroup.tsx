@@ -1,5 +1,6 @@
 import { AppIcon, type AppIconName, AppText, SectionHeader } from "@/components";
 import { useAppTheme } from "@/theme";
+import type { ToneName } from "@/theme/theme";
 import React from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -52,13 +53,13 @@ export const RowGroup: React.FC<{
   );
 };
 
-export const RowIcon: React.FC<{ name: AppIconName }> = ({ name }) => {
+export const RowIcon: React.FC<{ name: AppIconName; tone?: ToneName }> = ({ name, tone = "primary" }) => {
   const { theme } = useAppTheme();
   return (
     <View
-      style={[styles.icon, { backgroundColor: theme.tones.primary.bg }]}
+      style={[styles.icon, { backgroundColor: theme.tones[tone].bg }]}
     >
-      <AppIcon name={name} size={20} color={theme.tones.primary.fg} />
+      <AppIcon name={name} size={20} color={theme.tones[tone].fg} />
     </View>
   );
 };

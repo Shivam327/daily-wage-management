@@ -41,6 +41,15 @@ export const SiteExpenseRepository = {
     return mapRows<SiteExpense>(result);
   },
 
+  // month is yyyy-MM, inclusive.
+  async listSince(month: string): Promise<SiteExpense[]> {
+    const result = await executeSql<any>(
+      `${baseQuery} WHERE month >= ? ORDER BY date DESC, createdAt DESC;`,
+      [month],
+    );
+    return mapRows<SiteExpense>(result);
+  },
+
   async listAll(): Promise<SiteExpense[]> {
     const result = await executeSql<any>(
       `${baseQuery} ORDER BY date DESC, createdAt DESC;`,

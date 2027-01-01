@@ -96,6 +96,12 @@ describe("buildBillMessage", () => {
       .toMatch(/^Bill B-2026-001 - Villa\nTotal: .*15,000\nPaid: .*4,000\nDue: .*11,000$/);
   });
 
+  it("hides Paid and Due until something is paid", () => {
+    const m = buildBillMessage({ billNumber: "B-1", siteName: "V", total: 100, paid: 0, due: 100 });
+    expect(m).not.toMatch(/Paid|Due/);
+    expect(buildBillHtml({ bill, site, areas, items, business: {}, paid: 0 })).not.toContain("Balance due");
+  });
+
   it("says Quotation for quotations", () => {
     expect(buildBillMessage({ billNumber: "Q-1", docType: "quotation", siteName: "V", total: 1, paid: 0, due: 1 })).toMatch(/^Quotation Q-1/);
   });
@@ -140,5 +146,26 @@ describe("buildStatementHtml", () => {
     expect(html).toContain("<strong>Total Paid: ₹800 | 2 entries</strong>");
     expect(html).toContain("<em>— Sent via Contractor Flow</em>");
     expect(html).toContain("Ravi &lt;b&gt;");
+  });
+});
+
+describe("bill PDF revision stamp", () => {
+  const build = (b: Bill) => buildBillHtml({ bill: b, site, areas, items, business: { businessName: "Shree" }, paid: 0 });
+  it("shows Updated only after an edit following the send", () => {
+    const sent = { ...bill, status: "sent" as const, sentAt: "2026-12-31T10:00:00.000Z", updatedAt: "2026-12-31T10:00:00.000Z" };
+    expect(build(sent)).not.toContain("Updated");
+    expect(build({ ...sent, updatedAt: "2027-01-02T10:00:00.000Z" })).toContain("Updated");
+  });
+});
+
+describe("bill PDF measure columns", () => {
+  const pointsOnly = items.filter((i) => i.kind !== "foot");
+  it("drops the length column when no line uses it", () => {
+    const html = buildBillHtml({ bill, site, areas, items: pointsOnly, business: { businessName: "Shree" }, paid: 0 });
+    expect(html).not.toContain("Running ft");
+    expect(html).toContain("Points");
+  });
+  it("keeps both columns when both kinds are present", () => {
+    expect(buildBillHtml({ bill, site, areas, items, business: { businessName: "Shree" }, paid: 0 })).toContain("Running ft");
   });
 });

@@ -175,6 +175,7 @@ export const buildSiteIncomeVsExpenseBreakdown = (
 export const buildWorkerAttendanceBreakdown = (
   attendanceRows: Attendance[],
   workerId: string,
+  rangeMonths: number,
 ): MonthlyValue[] => {
   const monthTotals = new Map<string, number>();
   for (const row of attendanceRows) {
@@ -186,5 +187,5 @@ export const buildWorkerAttendanceBreakdown = (
     const increment = row.status === "present" ? 1 : 0;
     monthTotals.set(monthKey, previousValue + increment);
   }
-  return buildMonthlySeries(monthTotals, 6);
+  return buildMonthlySeries(monthTotals, rangeMonths);
 };

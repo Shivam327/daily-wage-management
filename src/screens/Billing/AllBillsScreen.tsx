@@ -3,39 +3,26 @@ import {
   AppInput,
   AppScreen,
   AppText,
-  ChipGroup,
+  SegmentedControl,
+  FilterBar,
+  FilterBottomSheet,
+  SortOptionList,
   SelectField,
   EmptyState,
   ErrorState,
   FAB,
   FormSheet,
-  ListItem,
   ScreenHeader,
   showError,
   SkeletonRow,
 } from "@/components";
-import {
-  NewDocumentSheet,
-  type DocType,
-} from "@/components/domain/bills/NewDocumentSheet";
-import {
-  billStripText,
-  isQuotation,
-  loadBillRows,
-  rowStatus,
-  TYPE_FILTERS,
-  useStarterGate,
-  type BillRow,
-} from "@/components/domain/bills/SiteBillsTab";
+import { NewDocumentSheet, type DocType } from "@/components/domain/bills/NewDocumentSheet";
+import { BillsSummary, isQuotation, loadBillRows, BillRowItem, TYPE_FILTERS, useStarterGate, type BillRow } from "@/components/domain/bills/SiteBillsTab";
 import { ROOT_TAB_ROUTES, SITE_STACK_ROUTES } from "@/constants/routes";
 import type { Site } from "@/models";
 import { BillRepository, SiteRepository } from "@/repositories";
 import { BillService } from "@/services/BillService";
-import {
-  BusinessDetailsService,
-  MEASURE_DEFAULTS,
-  type BillLabels,
-} from "@/services/BusinessDetailsService";
+import { BusinessDetailsService, MEASURE_DEFAULTS, type BillLabels } from "@/services/BusinessDetailsService";
 import { useAppTheme } from "@/theme";
 import { formatBillMoney, formatDateLong } from "@/utils/formatters";
 import { useFocusEffect } from "@react-navigation/native";
@@ -49,9 +36,16 @@ type Props = StackScreenProps<Record<string, any>, "AllBills">;
 const FILTERS = [
   { key: "all", label: "All" },
   { key: "draft", label: "Draft" },
-  { key: "sent", label: "Sent" },
+  { key: "sent", label: "Unpaid" },
   { key: "part_paid", label: "Part paid" },
   { key: "paid", label: "Paid" },
+];
+
+const SORTS = [
+  { key: "newest", label: "Newest first" },
+  { key: "oldest", label: "Oldest first" },
+  { key: "amount-desc", label: "Amount: high to low" },
+  { key: "amount-asc", label: "Amount: low to high" },
 ];
 
 export const AllBillsScreen: React.FC<Props> = ({ navigation }) => {
@@ -61,8 +55,11 @@ export const AllBillsScreen: React.FC<Props> = ({ navigation }) => {
   const [labels, setLabels] = React.useState<BillLabels>(MEASURE_DEFAULTS);
   const [failed, setFailed] = React.useState(false);
   const [filter, setFilter] = React.useState("all");
+  const [sortKey, setSortKey] = React.useState("newest");
+  const [siteFilter, setSiteFilter] = React.useState<string | null>(null);
   const [typeFilter, setTypeFilter] = React.useState("all");
   const [typeOpen, setTypeOpen] = React.useState(false);
+  const [filterOpen, setFilterOpen] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [pickSite, setPickSite] = React.useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = React.useState(false);
@@ -93,15 +90,9 @@ export const AllBillsScreen: React.FC<Props> = ({ navigation }) => {
     }, [load]),
   );
 
-  const siteById = React.useMemo(
-    () => new Map(sites.map((s) => [s.id, s])),
-    [sites],
-  );
+  const siteById = React.useMemo(() => new Map(sites.map((s) => [s.id, s])), [sites]);
   const openInSites = (screen: string, billId: string): void =>
-    (navigation as any).navigate(ROOT_TAB_ROUTES.sitesStack, {
-      screen,
-      params: { billId },
-    });
+    (navigation as any).navigate(ROOT_TAB_ROUTES.sitesStack, { screen, params: { billId } });
 
   const handleCreate = async (docType: DocType): Promise<void> => {
     if (!pickSite || creatingRef.current) return;
@@ -128,14 +119,26 @@ export const AllBillsScreen: React.FC<Props> = ({ navigation }) => {
   const shown = (rows ?? []).filter((r) => {
     if (typeFilter !== "all" && r.bill.docType !== typeFilter) return false;
     // Paid / Part paid never apply to quotations.
-    if (filter !== "all" && (r.status !== filter || isQuotation(r)))
-      return false;
+    if (siteFilter && r.bill.siteId !== siteFilter) return false;
+    if (filter !== "all" && (r.status !== filter || isQuotation(r))) return false;
     if (!query) return true;
     const site = siteById.get(r.bill.siteId);
-    return [r.bill.billNumber, site?.name, site?.clientName].some((t) =>
-      t?.toLowerCase().includes(query),
-    );
+    return [r.bill.billNumber, site?.name, site?.clientName].some((t) => t?.toLowerCase().includes(query));
   });
+  const dateCmp = (a: BillRow, b: BillRow): number =>
+    a.bill.billDate.localeCompare(b.bill.billDate) || a.bill.billNumber.localeCompare(b.bill.billNumber);
+  shown.sort((a, b) =>
+    sortKey === "oldest" ? dateCmp(a, b)
+    : sortKey === "amount-desc" ? b.total - a.total
+    : sortKey === "amount-asc" ? a.total - b.total
+    : dateCmp(b, a),
+  );
+  const filterCount = (filter !== "all" ? 1 : 0) + (siteFilter ? 1 : 0) + (sortKey !== "newest" ? 1 : 0);
+  const clearFilters = (): void => {
+    setFilter("all");
+    setSiteFilter(null);
+    setSortKey("newest");
+  };
 
   const body = (): React.ReactElement => {
     if (failed && !rows) {
@@ -163,51 +166,23 @@ export const AllBillsScreen: React.FC<Props> = ({ navigation }) => {
       <FlatList
         data={shown}
         keyExtractor={(r) => r.bill.id}
-        contentContainerStyle={{ paddingBottom: theme.spacing.xl * 3 }}
-        ItemSeparatorComponent={() => (
-          <View
-            style={{
-              height: StyleSheet.hairlineWidth,
-              backgroundColor: theme.colors.border,
-            }}
-          />
-        )}
+        contentContainerStyle={{ paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.xl * 3 }}
+        ItemSeparatorComponent={() => <View style={{ height: theme.spacing.sm }} />}
         ListHeaderComponent={
-          <View
-            style={{
-              rowGap: theme.spacing.sm,
-              paddingBottom: theme.spacing.sm,
-            }}
-          >
-            <View style={{ paddingHorizontal: theme.spacing.lg }}>
-              <AppInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Search client, site or bill number"
-                returnKeyType="search"
-              />
-            </View>
-            <ChipGroup
-              options={TYPE_FILTERS}
-              value={typeFilter}
-              onChange={setTypeFilter}
-              containerStyle={{ paddingHorizontal: theme.spacing.lg }}
+          <View style={{ rowGap: theme.spacing.md, paddingBottom: theme.spacing.md }}>
+            <AppInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search client, site or bill number"
+              returnKeyType="search"
             />
-            <ChipGroup
-              options={FILTERS}
-              value={filter}
-              onChange={setFilter}
-              containerStyle={{ paddingHorizontal: theme.spacing.lg }}
+            <SegmentedControl options={TYPE_FILTERS} value={typeFilter} onChange={setTypeFilter} />
+            <FilterBar
+              sortLabel={SORTS.find((o) => o.key === sortKey)?.label}
+              filterCount={filterCount}
+              onPress={() => setFilterOpen(true)}
             />
-            {rows.length > 0 ? (
-              <AppText
-                variant="caption"
-                tone="secondary"
-                style={{ paddingHorizontal: theme.spacing.lg }}
-              >
-                {billStripText(rows)}
-              </AppText>
-            ) : null}
+            <BillsSummary rows={rows} />
           </View>
         }
         ListEmptyComponent={
@@ -224,32 +199,19 @@ export const AllBillsScreen: React.FC<Props> = ({ navigation }) => {
               iconName="statement"
               title="No matching bills"
               message="Try another filter or search."
+              actionLabel={filterCount > 0 ? "Clear filters" : undefined}
+              onActionPress={filterCount > 0 ? clearFilters : undefined}
             />
           )
         }
         renderItem={({ item: r }) => {
           const site = siteById.get(r.bill.siteId);
-          const s = rowStatus(r);
           return (
-            <ListItem
-              title={`${r.bill.billNumber}${site ? `  ${site.name}` : ""}`}
-              subtitle={`${isQuotation(r) ? "Quotation · " : ""}${site?.clientName ?? ""}${site ? " · " : ""}${formatDateLong(r.bill.billDate)} · ${r.points} ${labels.measure1Label}`}
-              status={{ label: s.label, tone: s.tone }}
-              value={
-                <View style={styles.value}>
-                  <AppText variant="body" weight="semibold">
-                    {formatBillMoney(r.total)}
-                  </AppText>
-                  {r.status === "part_paid" && !isQuotation(r) ? (
-                    <AppText variant="caption" tone="warning">
-                      {`${formatBillMoney(r.due)} due`}
-                    </AppText>
-                  ) : null}
-                </View>
-              }
-              onPress={() =>
-                openInSites(SITE_STACK_ROUTES.billDetail, r.bill.id)
-              }
+            <BillRowItem
+              row={r}
+              title={r.bill.billNumber}
+              subtitle={`${site ? `${site.name} · ` : ""}${formatDateLong(r.bill.billDate)}`}
+              onPress={() => openInSites(SITE_STACK_ROUTES.billDetail, r.bill.id)}
             />
           );
         }}
@@ -273,6 +235,23 @@ export const AllBillsScreen: React.FC<Props> = ({ navigation }) => {
         }}
       />
       {sheet}
+      <FilterBottomSheet
+        visible={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        title="Sort & filter bills"
+        hasActiveFilters={filterCount > 0}
+        onReset={clearFilters}
+      >
+        <SortOptionList value={sortKey} options={SORTS} onChange={setSortKey} />
+        <SortOptionList value={filter} options={FILTERS} onChange={setFilter} label="Status" />
+        <SelectField
+          label="Site"
+          options={sites.map((s) => ({ key: s.id, label: s.name }))}
+          value={siteFilter}
+          onChange={setSiteFilter}
+          noneLabel="All sites"
+        />
+      </FilterBottomSheet>
       <FormSheet
         visible={pickerOpen}
         title="New document"
@@ -287,10 +266,7 @@ export const AllBillsScreen: React.FC<Props> = ({ navigation }) => {
         {sites.length > 0 ? (
           <SelectField
             label="Site"
-            options={sites.map((s) => ({
-              key: s.id,
-              label: `${s.name} · ${s.clientName}`,
-            }))}
+            options={sites.map((s) => ({ key: s.id, label: `${s.name} · ${s.clientName}` }))}
             value={pickSite}
             onChange={setPickSite}
           />

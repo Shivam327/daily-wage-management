@@ -8,12 +8,11 @@ export const DB_NAME = "contractor-flow-v1.db";
 
 export const db = SQLite.openDatabaseSync(DB_NAME);
 
-// Enable foreign keys
+// Enable foreign keys; WAL + NORMAL sync makes writes much cheaper and stays crash-safe.
 try {
-  const statement = db.prepareSync("PRAGMA foreign_keys = ON;");
-  statement.executeSync([]);
+  db.execSync("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
 } catch (error) {
-  console.error("Failed to enable foreign keys", error);
+  console.error("Failed to set database pragmas", error);
 }
 
 export const executeSql = <T = any>(

@@ -1,4 +1,4 @@
-import { Chip, ChipGroup, FormField, FormSheet, SegmentedControl, showError } from "@/components";
+import { AppButton, Chip, ChipGroup, FormField, FormSheet, SegmentedControl, showError } from "@/components";
 import type { BillCatalogItem, BillItem } from "@/models";
 import { BillCatalogRepository } from "@/repositories";
 import { BusinessDetailsService, MEASURE_DEFAULTS, type BillLabels } from "@/services/BusinessDetailsService";
@@ -25,10 +25,11 @@ interface Props {
   visible: boolean;
   initial?: BillItem | null; // set when editing
   onClose: () => void;
+  onDelete?: () => void; // shown when editing
   onSubmit: (input: BillItemInput) => void;
 }
 
-export const BillItemFormSheet: React.FC<Props> = ({ visible, initial, onClose, onSubmit }) => {
+export const BillItemFormSheet: React.FC<Props> = ({ visible, initial, onClose, onSubmit, onDelete }) => {
   const { theme } = useAppTheme();
   const [labels, setLabels] = useState<BillLabels>(MEASURE_DEFAULTS);
   const [catalogue, setCatalogue] = useState<BillCatalogItem[]>([]);
@@ -115,16 +116,18 @@ export const BillItemFormSheet: React.FC<Props> = ({ visible, initial, onClose, 
       errorText={error}
     >
       <View style={{ rowGap: theme.spacing.md }}>
-        <SegmentedControl
-          options={[
-            { value: "point", label: labels.measure1Label },
-            { value: "foot", label: labels.measure2Label },
-          ]}
-          value={kind}
-          onChange={(v) => setKind(v as "point" | "foot")}
-        />
+        {initial ? null : (
+          <SegmentedControl
+            options={[
+              { value: "point", label: labels.measure1Label },
+              { value: "foot", label: labels.measure2Label },
+            ]}
+            value={kind}
+            onChange={(v) => setKind(v as "point" | "foot")}
+          />
+        )}
         <FormField label="Name" inputProps={{ value: name, onChangeText: (t) => { setName(t); if (!rateText) prefillRate(t); }, placeholder: "Type or pick from catalogue" }} />
-        {matches.length > 0 ? (
+        {!initial && matches.length > 0 ? (
           <ChipGroup
             label="From catalogue"
             wrap
@@ -155,6 +158,7 @@ export const BillItemFormSheet: React.FC<Props> = ({ visible, initial, onClose, 
             />
           </View>
         ) : null}
+        {initial && onDelete ? <AppButton title="Delete item" variant="dangerOutline" style={{ alignSelf: "stretch" }} onPress={onDelete} /> : null}
       </View>
     </FormSheet>
   );

@@ -85,6 +85,22 @@ export const WorkerPaymentRepository = {
     return mapRows<WorkerPayment>(result);
   },
 
+  // month is yyyy-MM, inclusive.
+  async listSince(month: string): Promise<WorkerPayment[]> {
+    const result = await executeSql<any>(
+      `${baseQuery} WHERE month >= ? ORDER BY date DESC, createdAt DESC;`,
+      [month],
+    );
+    return mapRows<WorkerPayment>(result);
+  },
+
+  async getPaidByWorker(): Promise<Map<string, number>> {
+    const result = await executeSql<any>(
+      `SELECT workerId, COALESCE(SUM(amount), 0) AS paid FROM ${tableName} GROUP BY workerId;`,
+    );
+    return new Map(mapRows<{ workerId: string; paid: number }>(result).map((r) => [r.workerId, r.paid]));
+  },
+
   async listAll(): Promise<WorkerPayment[]> {
     const result = await executeSql<any>(
       `${baseQuery} ORDER BY date DESC, createdAt DESC;`,

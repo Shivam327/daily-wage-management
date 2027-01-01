@@ -46,8 +46,7 @@ export const SiteFormModal: React.FC<SiteFormModalProps> = ({
   const [nameHasError, setNameHasError] = useState<boolean>(false);
   const [clientNameHasError, setClientNameHasError] = useState<boolean>(false);
   const [siteTypeHasError, setSiteTypeHasError] = useState<boolean>(false);
-  const [contractAmountHasError, setContractAmountHasError] =
-    useState<boolean>(false);
+  const [contractAmountHasError, setContractAmountHasError] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -95,10 +94,7 @@ export const SiteFormModal: React.FC<SiteFormModalProps> = ({
       return;
     }
     const parsedAmount = contractAmount.trim() ? Number(contractAmount) : null;
-    if (
-      parsedAmount !== null &&
-      (!Number.isFinite(parsedAmount) || parsedAmount < 0)
-    ) {
+    if (parsedAmount !== null && (!Number.isFinite(parsedAmount) || parsedAmount < 0)) {
       setNameHasError(false);
       setClientNameHasError(false);
       setSiteTypeHasError(false);
@@ -197,10 +193,7 @@ export const SiteFormModal: React.FC<SiteFormModalProps> = ({
         <SelectField
           label="Site type"
           value={siteTypeId || null}
-          options={siteTypes.map((type) => ({
-            key: type.id,
-            label: type.name,
-          }))}
+          options={siteTypes.map((type) => ({ key: type.id, label: type.name }))}
           errorText={fieldError(siteTypeHasError)}
           onChange={(key) => {
             setSiteTypeId(key ?? "");

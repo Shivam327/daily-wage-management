@@ -6,6 +6,7 @@ import {
   AppScreen,
   AppText,
   AttendanceRow,
+  Avatar,
   SelectField,
   ConfirmModal,
   DateField,
@@ -15,6 +16,7 @@ import {
   ExpandableRow,
   FAB,
   FormSheet,
+  IconButton,
   ListItem,
   PeriodPicker,
   ScreenHeader,
@@ -40,12 +42,16 @@ import {
   type WorkerMonthlyStat,
 } from "@/repositories";
 import { useAppTheme } from "@/theme";
-import { formatMoney } from "@/utils/formatters";
+import { PresentAbsentStat } from "@/components/domain/attendance/PresentAbsentStat";
+import { splitWorkersByPresence } from "@/utils/attendance";
+import { formatDays, formatMoney } from "@/utils/formatters";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { formatMonthLabel, getCurrentMonth } from "@/utils/date";
-import { useFocusEffect } from "@react-navigation/native";
-import { format, parseISO } from "date-fns";
+import { ReminderService } from "@/services/ReminderService";
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
+import { addDays, format, parseISO } from "date-fns";
 import React from "react";
-import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
 const createDefaultStatusMap = (
   workers: Worker[],
@@ -58,6 +64,7 @@ const createDefaultStatusMap = (
 };
 
 const getTodayDateString = (): string => format(new Date(), "yyyy-MM-dd");
+const shiftDate = (date: string, days: number): string => format(addDays(parseISO(date), days), "yyyy-MM-dd");
 
 const formatAttendanceDateLabel = (date: string): string => {
   try {
@@ -68,16 +75,31 @@ const formatAttendanceDateLabel = (date: string): string => {
 };
 
 type AttendanceTab = "site" | "worker";
+type WorkerFilter = "present" | "absent" | "all";
 
 type WorkerMonthDetailMap = Record<string, WorkerMonthlySite[]>;
 type SiteMonthDetailMap = Record<string, WorkerMonthlyStat[]>;
 
 export const AttendanceScreen: React.FC = () => {
   const { theme } = useAppTheme();
+  const navigation = useNavigation();
+  const route = useRoute<RouteProp<{ Attendance: { view?: "site" | "worker"; filter?: WorkerFilter } | undefined }, "Attendance">>();
   // Recomputed on each render so the screen does not go stale across midnight.
   const todayDate = getTodayDateString();
   const currentMonth = getCurrentMonth();
   const [activeTab, setActiveTab] = React.useState<AttendanceTab>("site");
+  // Deep link from Home (Present / Absent): open the requested view once, then clear it.
+  const linkedView = route.params?.view;
+  const linkedFilter = route.params?.filter;
+  const [workerFilter, setWorkerFilter] = React.useState<WorkerFilter>("present");
+  React.useEffect(() => {
+    if (!linkedView) return;
+    setActiveTab(linkedView);
+    if (linkedFilter) setWorkerFilter(linkedFilter);
+    navigation.setParams({ view: undefined, filter: undefined } as never);
+  }, [linkedView, linkedFilter, navigation]);
+  const [selectedDate, setSelectedDate] = React.useState<string>(getTodayDateString());
+  const [isDatePickerOpen, setIsDatePickerOpen] = React.useState(false);
   const workersRef = React.useRef<Worker[]>([]);
   const [sites, setSites] = React.useState<Site[]>([]);
   const [workers, setWorkers] = React.useState<Worker[]>([]);
@@ -134,7 +156,8 @@ export const AttendanceScreen: React.FC = () => {
   const [initialStatusByWorkerId, setInitialStatusByWorkerId] = React.useState<
     Record<string, AttendanceStatus>
   >({});
-  const [workerSearchQuery, setWorkerSearchQuery] = React.useState<string>("");
+  const [workerSearchQuery, setWorkerSearchQuery] =
+    React.useState<string>("");
   const [isDiscardConfirmVisible, setIsDiscardConfirmVisible] =
     React.useState<boolean>(false);
   const [isSavingAttendance, setIsSavingAttendance] =
@@ -255,9 +278,9 @@ export const AttendanceScreen: React.FC = () => {
       ] = await Promise.all([
         SiteRepository.list({ status: "active" }),
         WorkerRepository.list({ status: "active" }),
-        AttendanceRepository.getDailySummary(todayDate),
-        AttendanceRepository.getSiteDailyCounts(todayDate),
-        AttendanceRepository.getWorkerDailyCounts(todayDate),
+        AttendanceRepository.getDailySummary(selectedDate),
+        AttendanceRepository.getSiteDailyCounts(selectedDate),
+        AttendanceRepository.getWorkerDailyCounts(selectedDate),
         AttendanceRepository.getSiteMonthlyCounts(selectedMonth),
         AttendanceRepository.getWorkerMonthlyStats(selectedMonth),
       ]);
@@ -288,7 +311,7 @@ export const AttendanceScreen: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedMonth, todayDate]);
+  }, [selectedMonth, selectedDate]);
   const handleRefresh = React.useCallback(async (): Promise<void> => {
     setIsRefreshing(true);
     try {
@@ -297,8 +320,16 @@ export const AttendanceScreen: React.FC = () => {
       setIsRefreshing(false);
     }
   }, [loadScreenData]);
+  // Tab roots never unmount: if the day or month rolled over while away, jump to today; else keep the pick.
+  const seenDay = React.useRef(todayDate);
   useFocusEffect(
     React.useCallback(() => {
+      const nowDay = getTodayDateString();
+      if (nowDay !== seenDay.current) {
+        if (nowDay.slice(0, 7) !== seenDay.current.slice(0, 7)) setSelectedMonth(nowDay.slice(0, 7));
+        seenDay.current = nowDay;
+        setSelectedDate(nowDay);
+      }
       loadScreenData()
         .then(() => setLoadError(false))
         .catch((error) => {
@@ -307,6 +338,10 @@ export const AttendanceScreen: React.FC = () => {
         });
     }, [loadScreenData]),
   );
+  React.useEffect(() => {
+    setExpandedSiteTodayId("");
+    setExpandedWorkerTodayId("");
+  }, [selectedDate]);
   React.useEffect(() => {
     setExpandedSiteMonthId("");
     setExpandedWorkerMonthId("");
@@ -338,7 +373,7 @@ export const AttendanceScreen: React.FC = () => {
     return () => {
       cancelled = true;
     };
-    // workers read via ref: focus reloads must not discard unsaved toggles.
+  // workers read via ref: focus reloads must not discard unsaved toggles.
   }, [isAttendanceModalVisible, modalDate, modalSiteId]);
   const handleOpenAttendanceModal = (siteId?: string): void => {
     if (workers.length === 0) {
@@ -349,7 +384,7 @@ export const AttendanceScreen: React.FC = () => {
       showError("Add an active site to mark attendance.");
       return;
     }
-    setModalDate(getTodayDateString());
+    setModalDate(selectedDate);
     setModalSiteId(siteId ?? modalSiteId ?? sites[0].id);
     setStatusByWorkerId(createDefaultStatusMap(workers));
     setInitialStatusByWorkerId(createDefaultStatusMap(workers));
@@ -422,14 +457,11 @@ export const AttendanceScreen: React.FC = () => {
               updatedAt: now,
             });
           } else {
-            await AttendanceRepository.delete(
-              worker.id,
-              modalSiteId,
-              modalDate,
-            );
+            await AttendanceRepository.delete(worker.id, modalSiteId, modalDate);
           }
         }
       });
+      void ReminderService.sync(); // drops today's reminder once attendance is marked
       const presentWorkersNow = workers.filter(
         (worker) => statusByWorkerId[worker.id] === "present",
       );
@@ -497,7 +529,7 @@ export const AttendanceScreen: React.FC = () => {
       setSiteTodayDetailsBySiteId,
       setLoadingSiteTodayId,
       siteId,
-      () => AttendanceRepository.listBySiteAndDate(siteId, todayDate),
+      () => AttendanceRepository.listBySiteAndDate(siteId, selectedDate),
       "Could not load site attendance details.",
     );
   const handleToggleSiteMonthRow = (siteId: string): Promise<void> =>
@@ -521,7 +553,7 @@ export const AttendanceScreen: React.FC = () => {
       setWorkerTodayDetailsByWorkerId,
       setLoadingWorkerTodayId,
       workerId,
-      () => AttendanceRepository.getWorkerDailySites(workerId, todayDate),
+      () => AttendanceRepository.getWorkerDailySites(workerId, selectedDate),
       "Could not load worker site details.",
     );
   const handleToggleWorkerMonthRow = (workerId: string): Promise<void> =>
@@ -536,6 +568,8 @@ export const AttendanceScreen: React.FC = () => {
       () => AttendanceRepository.getWorkerMonthlySites(workerId, selectedMonth),
       "Could not load monthly worker details.",
     );
+  const isToday = selectedDate === todayDate;
+  const dayTitle = isToday ? "Today" : format(parseISO(selectedDate), "EEE, d MMM yyyy");
   const markedToday = hasAnySiteAttendanceToday || hasAnyWorkerAttendanceToday;
   const renderGroup = (children: React.ReactNode): React.ReactElement => (
     <View
@@ -559,21 +593,7 @@ export const AttendanceScreen: React.FC = () => {
     console.error(error);
     showError(message);
   };
-  const statusDetail = (
-    label: string,
-    status: AttendanceStatus,
-    key: string,
-  ) => (
-    <DetailLine
-      key={key}
-      label={label}
-      status={
-        status === "present"
-          ? { label: "Present", tone: "success" }
-          : { label: "Absent", tone: "neutral" }
-      }
-    />
-  );
+  const wageText = (wage?: number | null): string => (wage == null ? "-" : formatMoney(wage));
   const siteTodayList = (
     <>
       {sites.length === 0 ? (
@@ -609,21 +629,19 @@ export const AttendanceScreen: React.FC = () => {
                   No worker records found for today.
                 </AppText>
               ) : (
-                (siteTodayDetailsBySiteId[row.siteId] ?? []).map((item) =>
-                  statusDetail(
-                    workerNameById.get(item.workerId) ?? "Unknown worker",
-                    item.status,
-                    item.id,
-                  ),
-                )
+                (siteTodayDetailsBySiteId[row.siteId] ?? []).map((item) => (
+                  <DetailLine
+                    key={item.id}
+                    label={workerNameById.get(item.workerId) ?? "Unknown worker"}
+                    right={wageText(item.wage)}
+                  />
+                ))
               )}
             </ExpandableRow>
           )),
         )
       )}
-      {sites.length > 0 &&
-      unmarkedSiteRows.length > 0 &&
-      hasAnySiteAttendanceToday ? (
+      {sites.length > 0 && unmarkedSiteRows.length > 0 && hasAnySiteAttendanceToday ? (
         <>
           <SectionHeader title="Not marked today" />
           {renderGroup(
@@ -665,7 +683,7 @@ export const AttendanceScreen: React.FC = () => {
             <ExpandableRow
               key={row.siteId}
               title={row.siteName}
-              subtitle={`${row.present} days present`}
+              subtitle={`${formatDays(row.present)} present`}
               value={formatMoney(row.wageCost)}
               expanded={expandedSiteMonthId === row.siteId}
               loading={loadingSiteMonthId === row.siteId}
@@ -684,7 +702,7 @@ export const AttendanceScreen: React.FC = () => {
                   <DetailLine
                     key={item.workerId}
                     label={item.workerName}
-                    sublabel={`${item.presentDays} days present`}
+                    sublabel={`${formatDays(item.presentDays)} present`}
                     right={formatMoney(item.totalEarned)}
                   />
                 ))
@@ -694,10 +712,14 @@ export const AttendanceScreen: React.FC = () => {
         }),
     )
   );
-  const workerTodayList = !hasAnyWorkerAttendanceToday ? (
+  const { absent: absentWorkers } = splitWorkersByPresence(
+    workers,
+    workerDailyCounts.map((row) => row.workerId),
+  );
+  const presentWorkerList = !hasAnyWorkerAttendanceToday ? (
     <EmptyState
       title="Not marked yet"
-      message="Mark who came to work today with the Mark attendance button below."
+      message="Mark who came to work with the Mark attendance button below."
       iconName="workers"
     />
   ) : (
@@ -723,18 +745,52 @@ export const AttendanceScreen: React.FC = () => {
                 No site records found for today.
               </AppText>
             ) : (
-              details.map((item) =>
-                statusDetail(
-                  item.siteName,
-                  item.status,
-                  `${row.workerId}-${item.siteId}`,
-                ),
-              )
+              details.map((item) => (
+                <DetailLine
+                  key={`${row.workerId}-${item.siteId}`}
+                  label={item.siteName}
+                  right={wageText(item.wage)}
+                />
+              ))
             )}
           </ExpandableRow>
         );
       }),
     )
+  );
+  const absentWorkerList =
+    absentWorkers.length === 0 ? (
+      <EmptyState title="Nobody absent" message="Every active worker is marked present." iconName="workers" />
+    ) : (
+      renderGroup(
+        absentWorkers.map((worker) => (
+          <ListItem
+            key={worker.id}
+            leading={<Avatar name={worker.name} />}
+            title={worker.name}
+            subtitle="Not marked present"
+            value={formatMoney(worker.dailyWage)}
+            valueTone="secondary"
+            onPress={() => handleOpenAttendanceModal()}
+          />
+        )),
+      )
+    );
+  const workerTodayList = (
+    <>
+      <SegmentedControl
+        value={workerFilter}
+        onChange={(key) => setWorkerFilter(key as WorkerFilter)}
+        options={[
+          { value: "present", label: `Present (${workerDailyCounts.length})` },
+          { value: "absent", label: `Absent (${absentWorkers.length})` },
+          { value: "all", label: `All (${workers.length})` },
+        ]}
+      />
+      {workerFilter !== "absent" ? presentWorkerList : null}
+      {workerFilter === "all" && absentWorkers.length > 0 ? <SectionHeader title="Absent" /> : null}
+      {workerFilter !== "present" ? absentWorkerList : null}
+    </>
   );
   const workerMonthList = !hasAnyMonthlyWorkerAttendance ? (
     <EmptyState
@@ -751,7 +807,7 @@ export const AttendanceScreen: React.FC = () => {
           <ExpandableRow
             key={row.workerId}
             title={row.workerName}
-            subtitle={`${row.presentDays} days present`}
+            subtitle={`${formatDays(row.presentDays)} present`}
             value={formatMoney(row.totalEarned)}
             expanded={expandedWorkerMonthId === row.workerId}
             loading={loadingWorkerMonthId === row.workerId}
@@ -770,7 +826,7 @@ export const AttendanceScreen: React.FC = () => {
                 <DetailLine
                   key={`${row.workerId}-${item.siteId}`}
                   label={item.siteName}
-                  sublabel={`${item.presentDays} days present`}
+                  sublabel={`${formatDays(item.presentDays)} present`}
                   right={formatMoney(item.totalEarned)}
                 />
               ))
@@ -784,12 +840,7 @@ export const AttendanceScreen: React.FC = () => {
     return (
       <AppScreen>
         <ScreenHeader title="Attendance" subtitle={todayLabel} />
-        <View
-          style={[
-            styles.skeletons,
-            { padding: theme.spacing.lg, rowGap: theme.spacing.md },
-          ]}
-        >
+        <View style={[styles.skeletons, { padding: theme.spacing.lg, rowGap: theme.spacing.md }]}>
           <Skeleton height={44} />
           <Skeleton height={96} />
           <Skeleton height={64} />
@@ -836,6 +887,46 @@ export const AttendanceScreen: React.FC = () => {
             { value: "worker", label: "By worker" },
           ]}
         />
+        <View style={styles.dayRow}>
+          <IconButton
+            variant="outline"
+            icon={<AppIcon name="back" size={20} color={theme.colors.textPrimary} />}
+            accessibilityLabel="Previous day"
+            onPress={() => setSelectedDate(shiftDate(selectedDate, -1))}
+          />
+          <Pressable
+            style={styles.dayLabel}
+            accessibilityRole="button"
+            accessibilityLabel={`${formatAttendanceDateLabel(selectedDate)}. Pick a date`}
+            onPress={() => setIsDatePickerOpen(true)}
+          >
+            <AppText variant="body" weight="semibold">
+              {dayTitle}
+            </AppText>
+          </Pressable>
+          {!isToday ? (
+            <AppButton title="Today" size="md" variant="secondary" onPress={() => setSelectedDate(todayDate)} />
+          ) : null}
+          <IconButton
+            variant="outline"
+            icon={<AppIcon name="forward" size={20} color={theme.colors.textPrimary} />}
+            accessibilityLabel="Next day"
+            disabled={isToday}
+            onPress={() => setSelectedDate(shiftDate(selectedDate, 1))}
+          />
+        </View>
+        {isDatePickerOpen ? (
+          <DateTimePicker
+            mode="date"
+            value={parseISO(selectedDate)}
+            maximumDate={parseISO(todayDate)}
+            onValueChange={(_e, picked) => {
+              setIsDatePickerOpen(false);
+              setSelectedDate(format(picked, "yyyy-MM-dd"));
+            }}
+            onDismiss={() => setIsDatePickerOpen(false)}
+          />
+        ) : null}
       </View>
       <ScrollView
         style={styles.scrollContainer}
@@ -849,37 +940,21 @@ export const AttendanceScreen: React.FC = () => {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={() => {
-              handleRefresh().catch(
-                openFailed("Could not refresh attendance data."),
-              );
+              handleRefresh().catch(openFailed("Could not refresh attendance data."));
             }}
             tintColor={theme.colors.primary}
           />
         }
       >
         <SummaryCard
-          label="Wage cost today"
+          label={isToday ? "Wage cost today" : "Wage cost"}
           value={formatMoney(todaySummary.totalCost)}
-          stats={[
-            {
-              label: "Present",
-              value: String(todaySummary.present),
-              tone: todaySummary.present > 0 ? "success" : "primary",
-            },
-            markedToday
-              ? { label: "Absent", value: String(todaySummary.absent) }
-              : { label: "Today", value: "Not marked yet", tone: "secondary" },
-          ]}
+          footer={<PresentAbsentStat present={todaySummary.present} absent={todaySummary.absent} marked={markedToday} />}
         />
-        <SectionHeader title="Today" />
+        <SectionHeader title={dayTitle} />
         {activeTab === "site" ? siteTodayList : workerTodayList}
         <SectionHeader title={`${formatMonthLabel(selectedMonth)} totals`} />
-        <PeriodPicker
-          mode="month"
-          month={selectedMonth}
-          onChange={setSelectedMonth}
-          disableFuture
-        />
+        <PeriodPicker mode="month" month={selectedMonth} onChange={setSelectedMonth} disableFuture />
         {activeTab === "site" ? siteMonthList : workerMonthList}
       </ScrollView>
       <FAB
@@ -892,21 +967,15 @@ export const AttendanceScreen: React.FC = () => {
         visible={isAttendanceModalVisible}
         title="Mark attendance"
         onClose={
-          saveSummary
-            ? handleCloseModalImmediately
-            : handleRequestCloseAttendanceModal
+          saveSummary ? handleCloseModalImmediately : handleRequestCloseAttendanceModal
         }
         onSave={() => {
-          handleSaveAttendance().catch(
-            openFailed("Could not save attendance."),
-          );
+          handleSaveAttendance().catch(openFailed("Could not save attendance."));
         }}
         saving={isSavingAttendance}
         saveDisabled={isSavingAttendance}
         saveLabel={
-          presentCount > 0
-            ? `Save (${presentCount} present)`
-            : "Save attendance"
+          presentCount > 0 ? `Save (${presentCount} present)` : "Save attendance"
         }
         cancelLabel="Close"
         success={saveSummary ?? undefined}
@@ -925,9 +994,9 @@ export const AttendanceScreen: React.FC = () => {
             maxDate={todayDate}
           />
           <View style={styles.summaryRow}>
-            <AppText variant="body" weight="semibold">
-              {`${presentCount} of ${workers.length} present`}
-            </AppText>
+            <View style={styles.sheetStat}>
+              <PresentAbsentStat present={presentCount} absent={workers.length - presentCount} />
+            </View>
             <AppButton
               title="Mark all present"
               size="md"
@@ -981,6 +1050,9 @@ const styles = StyleSheet.create({
   scrollContainer: { flex: 1 },
   skeletons: { flex: 1 },
   group: { borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
+  dayRow: { flexDirection: "row", alignItems: "center", columnGap: 8 },
+  dayLabel: { flex: 1, alignItems: "center", paddingVertical: 8 },
+  sheetStat: { flex: 1, marginRight: 12 },
   summaryRow: {
     flexDirection: "row",
     alignItems: "center",

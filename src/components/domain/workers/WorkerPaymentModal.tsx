@@ -6,10 +6,7 @@ import { FormField } from "@/components/ui/FormField";
 import { PAYMENT_MODES, PAYMENT_TYPES } from "@/constants/financial";
 import type { Site } from "@/models";
 import { useAppTheme } from "@/theme/ThemeProvider";
-import {
-  validateAmountIsPositive,
-  validateDateFormat,
-} from "@/utils/validation";
+import { validateAmountIsPositive, validateDateFormat } from "@/utils/validation";
 import { format } from "date-fns";
 import React, { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
@@ -46,9 +43,7 @@ export const WorkerPaymentModal: React.FC<WorkerPaymentModalProps> = ({
   const [date, setDate] = useState(today());
   const [paymentMode, setPaymentMode] = useState<string | null>(null);
   const [paymentType, setPaymentType] = useState<string | null>(null);
-  const [selectedSiteId, setSelectedSiteId] = useState<string | null>(
-    defaultSiteId,
-  );
+  const [selectedSiteId, setSelectedSiteId] = useState<string | null>(defaultSiteId);
   const [description, setDescription] = useState("");
   const [amountError, setAmountError] = useState<string | undefined>();
   const [dateError, setDateError] = useState<string | undefined>();
@@ -96,16 +91,13 @@ export const WorkerPaymentModal: React.FC<WorkerPaymentModalProps> = ({
       });
       handleClose();
     } catch (error) {
-      setSaveError(
-        error instanceof Error ? error.message : "Could not save payment.",
-      );
+      setSaveError(error instanceof Error ? error.message : "Could not save payment.");
     } finally {
       setIsSaving(false);
     }
   };
 
-  const pick = (set: (v: string | null) => void) => (key: string) =>
-    set(key || null);
+  const pick = (set: (v: string | null) => void) => (key: string) => set(key || null);
 
   return (
     <FormSheet
@@ -143,11 +135,7 @@ export const WorkerPaymentModal: React.FC<WorkerPaymentModalProps> = ({
         />
         <FormField
           label="Description (optional)"
-          inputProps={{
-            value: description,
-            onChangeText: setDescription,
-            placeholder: "Add a note",
-          }}
+          inputProps={{ value: description, onChangeText: setDescription, placeholder: "Add a note" }}
         />
         <ChipGroup
           label="Payment mode"

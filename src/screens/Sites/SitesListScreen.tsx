@@ -8,11 +8,15 @@ import {
   ListItem,
   ListToolbar,
   ScreenHeader,
+  SelectionBar,
+  SelectionToolbar,
+  SelectSheet,
   SkeletonRow,
   SortOptionList,
   showError,
   showSuccess,
 } from "@/components";
+import { SelectTick } from "@/components/domain/bills/CataloguePickerSheet";
 import { SiteFormModal } from "@/components/domain/sites/SiteFormModal";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type { Site, SiteStatus, SiteType } from "@/models";
@@ -25,10 +29,10 @@ import { animateListChange } from "@/utils/layoutAnimation";
 import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps as StackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useMemo, useState } from "react";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 
 type SitesStackParamList = {
-  SitesList: undefined;
+  SitesList: { status?: SiteStatus } | undefined;
   SiteDetail: { siteId: string };
 };
 
@@ -49,18 +53,21 @@ const SITE_SORT_OPTIONS: { key: SiteSortKey; label: string }[] = [
   { key: "oldest", label: "Oldest first" },
 ];
 
-export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
+export const SitesListScreen: React.FC<Props> = ({ navigation, route }) => {
   const { theme } = useAppTheme();
   const [sites, setSites] = useState<Site[]>([]);
   const [siteTypes, setSiteTypes] = useState<SiteType[]>([]);
   const [search, setSearch] = useState("");
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [isFilterSheetVisible, setIsFilterSheetVisible] = useState<boolean>(false);
+  const [selected, setSelected] = useState<string[] | null>(null); // null = not selecting
+  const [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<SiteStatus | "all">("all");
   const [sortKey, setSortKey] = useState<SiteSortKey>("newest");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const activeFilterCount: number = sortKey === "newest" ? 0 : 1;
+  const activeFilterCount: number =
+    (sortKey === "newest" ? 0 : 1) + (statusFilter === "all" ? 0 : 1);
 
   const loadData = React.useCallback(async (): Promise<void> => {
     try {
@@ -91,6 +98,14 @@ export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
       showError("Could not load sites.");
     });
   }, [loadData]);
+
+  // Deep link from Home ("Active sites"): apply the status once, then clear it so later visits keep the user's own filter.
+  const linkedStatus = route.params?.status;
+  useEffect(() => {
+    if (!linkedStatus) return;
+    setStatusFilter(linkedStatus);
+    navigation.setParams({ status: undefined });
+  }, [linkedStatus, navigation]);
 
   useFocusEffect(
     React.useCallback(() => {
@@ -199,16 +214,18 @@ export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
           searchPlaceholder="Search by site or client name"
           sortLabel={sortLabel}
           onSortPress={() => setIsFilterSheetVisible(true)}
-          statusOptions={[
-            { key: "all", label: "All" },
-            { key: "active", label: "Active" },
-            { key: "completed", label: "Completed" },
-            { key: "on_hold", label: "On hold" },
-          ]}
-          statusValue={statusFilter}
-          onStatusChange={(key: string) =>
-            setStatusFilter(key as SiteStatus | "all")
-          }
+          filterCount={activeFilterCount}
+        />
+      </View>
+      <View style={{ paddingHorizontal: theme.spacing.lg }}>
+        <SelectionToolbar
+          title={`${filteredSites.length} ${filteredSites.length === 1 ? "site" : "sites"}`}
+          selecting={!!selected}
+          count={selected?.length ?? 0}
+          hideStart={filteredSites.length === 0}
+          onStart={() => setSelected([])}
+          onSelectAll={() => setSelected(filteredSites.map((x) => x.id))}
+          onDone={() => setSelected(null)}
         />
       </View>
       {isLoading ? (
@@ -222,17 +239,13 @@ export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
           style={styles.list}
           contentContainerStyle={[
             styles.listContent,
-            { paddingBottom: theme.spacing.xxxl * 2 },
+            { paddingHorizontal: theme.spacing.lg },
+            { paddingBottom: theme.spacing.xxxl * 2 + (selected ? 72 : 0) },
           ]}
           data={filteredSites}
           keyExtractor={(item) => item.id}
           ItemSeparatorComponent={() => (
-            <View
-              style={{
-                height: StyleSheet.hairlineWidth,
-                backgroundColor: theme.colors.border,
-              }}
-            />
+<View style={{ height: theme.spacing.sm }} />
           )}
           refreshControl={
             <RefreshControl
@@ -247,7 +260,8 @@ export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
             />
           }
           renderItem={({ item }) => {
-            return (
+            const on = !!selected?.includes(item.id);
+            const row = (
               <ListItem
                 title={item.name}
                 subtitle={[
@@ -256,16 +270,39 @@ export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
                 ].join(" · ")}
                 leading={<Avatar name={item.name} />}
                 value={item.contractAmount ? formatMoney(item.contractAmount) : undefined}
-                status={{
-                  label: getSiteStatusLabel(item.status),
-                  tone: getSiteStatusTone(item.status),
+                accessibilityLabel={`${item.name}, ${getSiteStatusLabel(item.status)}`}
+                style={{
+                  borderWidth: 1.5,
+                  borderRadius: theme.radius.lg,
+                  borderColor: theme.tones[getSiteStatusTone(item.status)].border,
+                  overflow: "hidden",
                 }}
-                statusInline
-                chevron
-                onPress={() =>
-                  navigation.navigate("SiteDetail", { siteId: item.id })
+                chevron={!selected}
+                onPress={
+                  selected
+                    ? undefined
+                    : () => navigation.navigate("SiteDetail", { siteId: item.id })
                 }
               />
+            );
+            if (!selected) return row;
+            return (
+              <Pressable
+                style={styles.pickRow}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on }}
+                accessibilityLabel={item.name}
+                onPress={() =>
+                  setSelected(on ? selected.filter((x) => x !== item.id) : [...selected, item.id])
+                }
+              >
+                <View style={{ paddingLeft: theme.spacing.lg, paddingRight: theme.spacing.sm }}>
+                  <SelectTick checked={on} />
+                </View>
+                <View style={styles.pickMain} pointerEvents="none">
+                  {row}
+                </View>
+              </Pressable>
             );
           }}
           ListEmptyComponent={
@@ -289,11 +326,44 @@ export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
           }
         />
       )}
-      <FAB
-        label="Add site"
-        extended
-        icon={<AppIcon name="add" size={22} color={theme.colors.onPrimary} />}
-        onPress={() => setIsModalVisible(true)}
+      {selected ? (
+        <SelectionBar
+          count={selected.length}
+          actions={[{ label: "Change status", onPress: () => setStatusSheetOpen(true) }]}
+        />
+      ) : (
+        <FAB
+          label="Add site"
+          extended
+          icon={<AppIcon name="add" size={22} color={theme.colors.onPrimary} />}
+          onPress={() => setIsModalVisible(true)}
+        />
+      )}
+      <SelectSheet
+        visible={statusSheetOpen}
+        title={`Change status for ${selected?.length ?? 0} ${(selected?.length ?? 0) === 1 ? "site" : "sites"}`}
+        options={[
+          { key: "active", label: "Active" },
+          { key: "completed", label: "Completed" },
+          { key: "on_hold", label: "On hold" },
+        ]}
+        value={null}
+        onClose={() => setStatusSheetOpen(false)}
+        onSelect={(key) => {
+          setStatusSheetOpen(false);
+          if (!key || !selected?.length) return;
+          const ids = selected;
+          Promise.all(ids.map((id) => SiteRepository.update(id, { status: key as SiteStatus })))
+            .then(async () => {
+              setSelected(null);
+              await loadData();
+              showSuccess(`${ids.length} ${ids.length === 1 ? "site" : "sites"} updated.`);
+            })
+            .catch((error) => {
+              console.error(error);
+              showError("Could not update sites.");
+            });
+        }}
       />
       <SiteFormModal
         visible={isModalVisible}
@@ -304,15 +374,29 @@ export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
       <FilterBottomSheet
         visible={isFilterSheetVisible}
         onClose={() => setIsFilterSheetVisible(false)}
-        title="Sort sites"
+        title="Sort & filter sites"
         hasActiveFilters={activeFilterCount > 0}
-        onReset={() => setSortKey("newest")}
+        onReset={() => {
+          setSortKey("newest");
+          setStatusFilter("all");
+        }}
       >
         <SortOptionList
           value={sortKey}
           options={SITE_SORT_OPTIONS}
           onChange={(key: string) => setSortKey(key as SiteSortKey)}
           label="Sort by"
+        />
+        <SortOptionList
+          value={statusFilter}
+          options={[
+            { key: "all", label: "All" },
+            { key: "active", label: "Active" },
+            { key: "completed", label: "Completed" },
+            { key: "on_hold", label: "On hold" },
+          ]}
+          onChange={(key: string) => setStatusFilter(key as SiteStatus | "all")}
+          label="Status"
         />
       </FilterBottomSheet>
     </AppScreen>
@@ -321,6 +405,8 @@ export const SitesListScreen: React.FC<Props> = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   list: { flex: 1 },
+  pickRow: { flexDirection: "row", alignItems: "center" },
+  pickMain: { flex: 1 },
   listContent: { flexGrow: 1 },
   avatar: {
     width: 44,

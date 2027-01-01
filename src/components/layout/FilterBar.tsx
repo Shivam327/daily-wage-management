@@ -1,26 +1,25 @@
 import React from "react";
 import { ScrollView, StyleProp, StyleSheet, ViewStyle } from "react-native";
 import { AppIcon } from "@/components/ui/AppIcon";
+import { AppText } from "@/components/ui/AppText";
 import { Chip } from "@/components/ui/Chip";
 import { useAppTheme } from "@/theme/ThemeProvider";
 
 export interface FilterBarProps {
   period?: React.ReactNode; // a <PeriodPicker /> or anything else
-  sortLabel?: string;
-  onSortPress?: () => void;
+  sortLabel?: string; // current sort, shown beside the chip
   filterCount?: number;
-  onFiltersPress?: () => void;
+  onPress: () => void; // one sheet holds both sort and filters
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
-// One scrollable row: period slot, Sort chip, Filters chip with count.
+// One row: period slot, a single "Sort & filter" chip (count = active filters), current sort as a caption.
 export const FilterBar: React.FC<FilterBarProps> = ({
   period,
   sortLabel,
-  onSortPress,
   filterCount = 0,
-  onFiltersPress,
+  onPress,
   style,
   contentStyle,
 }) => {
@@ -33,23 +32,18 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       contentContainerStyle={[styles.row, { columnGap: theme.spacing.sm }, contentStyle]}
     >
       {period}
-      {onSortPress && sortLabel ? (
-        <Chip
-          label={`Sort: ${sortLabel}`}
-          onPress={onSortPress}
-          icon={<AppIcon name="sort" size={14} color={theme.colors.textSecondary} />}
-          accessibilityLabel={`Sort by ${sortLabel}`}
-        />
-      ) : null}
-      {onFiltersPress ? (
-        <Chip
-          label="Filters"
-          count={filterCount}
-          selected={filterCount > 0}
-          onPress={onFiltersPress}
-          icon={<AppIcon name="filter" size={14} color={theme.colors.primary} />}
-          accessibilityLabel="Filters"
-        />
+      <Chip
+        label="Sort & filter"
+        count={filterCount}
+        selected={filterCount > 0}
+        onPress={onPress}
+        icon={<AppIcon name="sort" size={14} color={filterCount > 0 ? theme.colors.primary : theme.colors.textSecondary} />}
+        accessibilityLabel="Sort and filter"
+      />
+      {sortLabel ? (
+        <AppText variant="caption" tone="secondary" numberOfLines={1}>
+          {sortLabel}
+        </AppText>
       ) : null}
     </ScrollView>
   );

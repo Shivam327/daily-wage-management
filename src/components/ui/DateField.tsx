@@ -1,4 +1,4 @@
-import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { format } from "date-fns";
 import React, { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -31,10 +31,6 @@ export const DateField: React.FC<DateFieldProps> = ({
 }) => {
   const { theme } = useAppTheme();
   const [open, setOpen] = useState(false);
-  const handleChange = (_e: DateTimePickerEvent, selected?: Date): void => {
-    setOpen(false);
-    if (selected) onChange(format(selected, "yyyy-MM-dd"));
-  };
   return (
     <View style={{ gap: theme.spacing.xs }}>
       <AppText variant="caption" weight="semibold" tone="secondary">
@@ -70,7 +66,11 @@ export const DateField: React.FC<DateFieldProps> = ({
           value={toDate(value) ?? new Date()}
           minimumDate={toDate(minDate)}
           maximumDate={toDate(maxDate)}
-          onChange={handleChange}
+          onValueChange={(_e, selected) => {
+            setOpen(false);
+            onChange(format(selected, "yyyy-MM-dd"));
+          }}
+          onDismiss={() => setOpen(false)}
         />
       ) : null}
     </View>

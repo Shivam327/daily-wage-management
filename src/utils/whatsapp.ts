@@ -276,9 +276,7 @@ export const buildBillMessage = (params: {
 }): string => {
   const l1 = params.labels?.measure1Label ?? "Points";
   const l2 = params.labels?.measure2Label ?? "Running ft";
-  const measures =
-    params.points !== undefined || params.feet !== undefined
-      ? `\n${l1}: ${params.points ?? 0}, ${l2}: ${params.feet ?? 0}`
-      : "";
-  return `${params.docType === "quotation" ? "Quotation" : "Bill"} ${params.billNumber} - ${params.siteName}${measures}\nTotal: ${formatBillMoney(params.total)}\nPaid: ${formatBillMoney(params.paid)}\nDue: ${formatBillMoney(params.due)}`;
+  const parts = [params.points ? `${l1}: ${params.points}` : "", params.feet ? `${l2}: ${params.feet}` : ""].filter(Boolean);
+  const measures = parts.length ? `\n${parts.join(", ")}` : "";
+  return `${params.docType === "quotation" ? "Quotation" : "Bill"} ${params.billNumber} - ${params.siteName}${measures}\nTotal: ${formatBillMoney(params.total)}${params.docType !== "quotation" && params.paid > 0 ? `\nPaid: ${formatBillMoney(params.paid)}\nDue: ${formatBillMoney(params.due)}` : ""}`;
 };

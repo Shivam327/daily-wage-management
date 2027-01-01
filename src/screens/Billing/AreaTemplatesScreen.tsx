@@ -4,15 +4,14 @@ import {
   AppScreen,
   AppText,
   BottomActionBar,
+  SelectionBar,
+  SelectionToolbar,
   ConfirmModal,
   EmptyState,
   FAB,
   FormField,
   FormSheet,
-  IconButton,
-  ChipGroup,
   ListItem,
-  StatusPill,
   ScreenHeader,
   SegmentedControl,
   showError,
@@ -24,6 +23,8 @@ import {
   BillTemplateRepository,
   type BillTemplateWithItems,
 } from "@/repositories";
+import { AddRow } from "@/components/domain/bills/AddRow";
+import { CAPTION_TONE } from "@/components/domain/bills/SiteBillsTab";
 import {
   CataloguePickerSheet,
   SelectTick,
@@ -66,7 +67,8 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingDelete, setPendingDelete] =
     useState<BillTemplateWithItems | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [tplPicked, setTplPicked] = useState<string[] | null>(null); // template ids; null = not selecting
+  const [confirmBulk, setConfirmBulk] = useState(false);
   const [lineFilter, setLineFilter] = useState<"all" | Line["kind"]>("all");
   const [picked, setPicked] = useState<number[] | null>(null); // line indexes; null = not selecting
 
@@ -155,16 +157,21 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
       return next;
     });
 
-  const openLine = (): void => {
-    setLineName("");
-    setLineKind("point");
-    setLineSheet({ index: null });
+  const openLine = (index: number | null): void => {
+    setLineName(index === null ? "" : (draft?.lines[index]?.name ?? ""));
+    setLineKind(index === null ? "point" : (draft?.lines[index]?.kind ?? "point"));
+    setLineSheet({ index });
   };
 
   const saveLine = (): void => {
     const name = lineName.trim();
     if (!name) return showError("Line name is required.");
-    setLines((l) => [...l, { name, kind: lineKind, groupLabel: null }]);
+    const at = lineSheet?.index ?? null;
+    setLines((l) =>
+      at === null
+        ? [...l, { name, kind: lineKind, groupLabel: null }]
+        : l.map((x, k) => (k === at ? { ...x, name, kind: lineKind } : x)),
+    );
     setLineSheet(null);
   };
 
@@ -172,10 +179,11 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
     k === "foot" ? labels.measure2Label : labels.measure1Label;
   const pad = { paddingHorizontal: theme.spacing.lg };
 
+  const editAt = lineSheet?.index ?? null;
   const lineSheetNode = (
     <FormSheet
       visible={!!lineSheet}
-      title="Add line"
+      title={editAt === null ? "Add line" : "Edit line"}
       onClose={() => setLineSheet(null)}
       onSave={saveLine}
     >
@@ -196,6 +204,41 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
           value={lineKind}
           onChange={(v) => setLineKind(v as Line["kind"])}
         />
+        {editAt !== null && draft ? (
+          <>
+            <View style={{ flexDirection: "row", columnGap: theme.spacing.sm }}>
+              <AppButton
+                title="Move up"
+                variant="secondary"
+                style={styles.itemMain}
+                disabled={editAt === 0}
+                onPress={() => {
+                  move(editAt, -1);
+                  setLineSheet({ index: editAt - 1 });
+                }}
+              />
+              <AppButton
+                title="Move down"
+                variant="secondary"
+                style={styles.itemMain}
+                disabled={editAt === draft.lines.length - 1}
+                onPress={() => {
+                  move(editAt, 1);
+                  setLineSheet({ index: editAt + 1 });
+                }}
+              />
+            </View>
+            <AppButton
+              title="Delete line"
+              variant="dangerOutline"
+              style={{ alignSelf: "stretch" }}
+              onPress={() => {
+                setLines((l) => l.filter((_, k) => k !== editAt));
+                setLineSheet(null);
+              }}
+            />
+          </>
+        ) : null}
       </View>
     </FormSheet>
   );
@@ -222,37 +265,21 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
               autoCapitalize: "words",
             }}
           />
-          <View style={styles.linesHeader}>
-            <AppText variant="body" weight="semibold" tone="secondary">
-              {picked
-                ? `${picked.length} selected`
-                : `Lines (${draft.lines.length})`}
-            </AppText>
-            {draft.lines.length > 0 ? (
-              <View style={styles.linesHeader}>
-                {picked ? (
-                  <AppButton
-                    title="All"
-                    variant="ghost"
-                    size="sm"
-                    onPress={() => setPicked(draft.lines.map((_, i) => i))}
-                  />
-                ) : null}
-                <AppButton
-                  title={picked ? "Done" : "Select"}
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => setPicked(picked ? null : [])}
-                />
-              </View>
-            ) : null}
-          </View>
+          <SelectionToolbar
+            title={`Lines (${draft.lines.length})`}
+            selecting={!!picked}
+            count={picked?.length ?? 0}
+            hideStart={draft.lines.length === 0}
+            onStart={() => setPicked([])}
+            onSelectAll={() => setPicked(draft.lines.map((_, i) => i))}
+            onDone={() => setPicked(null)}
+          />
           {draft.lines.length > 0 ? (
-            <ChipGroup
+            <SegmentedControl
               options={[
-                { key: "all", label: "All" },
-                { key: "point", label: labels.measure1Label },
-                { key: "foot", label: labels.measure2Label },
+                { value: "all", label: "All" },
+                { value: "point", label: labels.measure1Label },
+                { value: "foot", label: labels.measure2Label },
               ]}
               value={lineFilter}
               onChange={(k) => setLineFilter(k as typeof lineFilter)}
@@ -260,112 +287,89 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
           ) : null}
           {draft.lines.length === 0 ? (
             <AppText variant="body" tone="secondary">
-              No lines yet. Add the items this area usually has.
+              No lines yet. Add the items this section usually has.
             </AppText>
           ) : (
-            draft.lines.map((line, i) =>
-              lineFilter !== "all" && line.kind !== lineFilter ? null : (
-                <View
-                  key={`${i}-${line.name}`}
-                  style={[
-                    styles.itemRow,
-                    { backgroundColor: theme.colors.surface1 },
-                  ]}
-                >
-                  {picked ? (
+            <View style={{ rowGap: theme.spacing.sm }}>
+              {draft.lines.map((line, i) => {
+                if (lineFilter !== "all" && line.kind !== lineFilter) return null;
+                const tone = line.kind === "foot" ? "warning" : "primary";
+                return (
+                  <View
+                    key={`${i}-${line.name}`}
+                    style={[
+                      styles.card,
+                      { borderRadius: theme.radius.lg, borderColor: theme.tones[tone].border, backgroundColor: theme.colors.surface1 },
+                    ]}
+                  >
                     <Pressable
-                      style={[
-                        styles.itemRow,
-                        styles.itemMain,
-                        {
-                          columnGap: theme.spacing.md,
-                          padding: theme.spacing.md,
-                        },
-                      ]}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: picked.includes(i) }}
+                      style={styles.itemRow}
+                      accessibilityRole={picked ? "checkbox" : "button"}
+                      accessibilityState={picked ? { checked: picked.includes(i) } : undefined}
                       accessibilityLabel={line.name}
                       onPress={() =>
-                        setPicked(
-                          picked.includes(i)
-                            ? picked.filter((x) => x !== i)
-                            : [...picked, i],
-                        )
+                        picked
+                          ? setPicked(picked.includes(i) ? picked.filter((x) => x !== i) : [...picked, i])
+                          : openLine(i)
                       }
                     >
-                      <SelectTick checked={picked.includes(i)} />
-                      <AppText variant="body" style={styles.itemMain}>
-                        {line.name}
-                      </AppText>
-                      <StatusPill
-                        label={kindLabel(line.kind)}
-                        tone={line.kind === "foot" ? "warning" : "primary"}
-                      />
+                      {picked ? (
+                        <View style={{ paddingLeft: theme.spacing.md }}>
+                          <SelectTick checked={picked.includes(i)} />
+                        </View>
+                      ) : null}
+                      <View style={styles.itemMain} pointerEvents="none">
+                        <ListItem
+                          title={line.name}
+                          value={
+                            <AppText variant="caption" weight="semibold" tone={CAPTION_TONE[tone]}>
+                              {kindLabel(line.kind)}
+                            </AppText>
+                          }
+                        />
+                      </View>
                     </Pressable>
-                  ) : (
-                    <>
-                      <ListItem
-                        style={styles.itemMain}
-                        title={line.name}
-                        status={{
-                          label: kindLabel(line.kind),
-                          tone: line.kind === "foot" ? "warning" : "primary",
-                        }}
-                        statusInline
-                      />
-                      <IconButton
-                        icon={<AppText variant="body">▲</AppText>}
-                        accessibilityLabel={`Move ${line.name} up`}
-                        disabled={i === 0}
-                        onPress={() => move(i, -1)}
-                      />
-                      <IconButton
-                        icon={<AppText variant="body">▼</AppText>}
-                        accessibilityLabel={`Move ${line.name} down`}
-                        disabled={i === draft.lines.length - 1}
-                        onPress={() => move(i, 1)}
-                      />
-                      <IconButton
-                        icon={
-                          <AppIcon
-                            name="delete"
-                            size={22}
-                            color={theme.colors.error}
-                          />
-                        }
-                        accessibilityLabel={`Delete ${line.name}`}
-                        onPress={() =>
-                          setLines((l) => l.filter((_, k) => k !== i))
-                        }
-                      />
-                    </>
-                  )}
-                </View>
-              ),
-            )
+                  </View>
+                );
+              })}
+            </View>
           )}
-          <AppButton
-            title="Add from catalogue"
-            variant="secondary"
-            fullWidth
-            onPress={() => setPickerOpen(true)}
-          />
-          <AppButton
-            title="Add line"
-            variant="secondary"
-            fullWidth
-            onPress={openLine}
-          />
+          <View
+            style={[
+              styles.card,
+              { borderRadius: theme.radius.lg, borderColor: theme.tones.neutral.border, backgroundColor: theme.colors.surface1 },
+            ]}
+          >
+            <AddRow label="Add from catalogue" onPress={() => setPickerOpen(true)} />
+            <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border }}>
+              <AddRow label="Add line" onPress={() => openLine(null)} />
+            </View>
+          </View>
+          {draft.id ? (
+            <AppButton
+              title="Delete template"
+              variant="dangerOutline"
+              style={{ alignSelf: "stretch" }}
+              onPress={() => {
+                const t = templates.find((x) => x.id === draft.id);
+                if (t) setPendingDelete(t);
+              }}
+            />
+          ) : null}
         </ScrollView>
         {picked ? (
-          <BottomActionBar
-            primaryLabel={`Delete ${picked.length}`}
-            primaryDisabled={picked.length === 0}
-            primaryVariant="danger"
-            onPrimaryPress={() => {
-              setLines((l) => l.filter((_, k) => !picked.includes(k)));
-              setPicked(null);
-            }}
+          <SelectionBar
+            count={picked.length}
+            actions={[
+              {
+                label: `Delete ${picked.length}`,
+                variant: "danger",
+                onPress: () => {
+                  setLines((l) => l.filter((_, k) => !picked.includes(k)));
+                  setPicked(null);
+                },
+              },
+            ]}
           />
         ) : (
           <BottomActionBar
@@ -391,13 +395,33 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
             setPickerOpen(false);
           }}
         />
+        <ConfirmModal
+          visible={!!pendingDelete}
+          title="Delete template?"
+          message={`"${pendingDelete?.name ?? ""}" will be removed. Existing bills are not changed.`}
+          confirmLabel="Delete"
+          variant="destructive"
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const target = pendingDelete;
+            setPendingDelete(null);
+            if (target) {
+              setDraft(null);
+              void run(() => BillTemplateRepository.delete(target.id), "Template removed.", "Could not remove template.");
+            }
+          }}
+        />
       </AppScreen>
     );
   }
 
+  const tplPickedIds = tplPicked ?? [];
+  const toggleTpl = (id: string): void =>
+    setTplPicked((p) => ((p ?? []).includes(id) ? (p ?? []).filter((x) => x !== id) : [...(p ?? []), id]));
+
   return (
     <AppScreen>
-      <ScreenHeader title="Area templates" onBack={() => navigation.goBack()} />
+      <ScreenHeader title="Section templates" onBack={() => navigation.goBack()} />
       {loading ? (
         <View style={pad}>
           {[0, 1, 2].map((k) => (
@@ -411,101 +435,93 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
           contentContainerStyle={[
             pad,
             templates.length === 0 && styles.emptyContent,
-            { paddingBottom: 96 },
+            { paddingBottom: tplPicked ? 120 : 96 },
           ]}
-          ItemSeparatorComponent={() => (
-            <View
-              style={{
-                height: StyleSheet.hairlineWidth,
-                backgroundColor: theme.colors.border,
-              }}
-            />
-          )}
+          ItemSeparatorComponent={() => <View style={{ height: theme.spacing.sm }} />}
+          ListHeaderComponent={
+            templates.length ? (
+              <SelectionToolbar
+                title={`Templates (${templates.length})`}
+                selecting={!!tplPicked}
+                count={tplPickedIds.length}
+                onStart={() => setTplPicked([])}
+                onSelectAll={() => setTplPicked(templates.map((t) => t.id))}
+                onDone={() => setTplPicked(null)}
+              />
+            ) : undefined
+          }
           ListEmptyComponent={
             <EmptyState
               iconName="list"
               title="No templates yet"
-              message="A template is a standard list of lines you can copy into a new area."
+              message="A template is a standard list of lines you can copy into a new section."
             />
           }
-          ListFooterComponent={
-            templates.length ? (
+          renderItem={({ item }) => {
+            const on = tplPickedIds.includes(item.id);
+            return (
               <View
-                style={{
-                  rowGap: theme.spacing.sm,
-                  marginTop: theme.spacing.lg,
-                }}
+                style={[
+                  styles.card,
+                  { borderRadius: theme.radius.lg, borderColor: theme.tones.neutral.border, backgroundColor: theme.colors.surface1 },
+                ]}
               >
-                <AppButton
-                  title="Clear all"
-                  variant="danger"
-                  fullWidth
-                  onPress={() => setConfirmClear(true)}
-                />
+                <Pressable
+                  style={styles.itemRow}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.name}
+                  accessibilityState={tplPicked ? { selected: on } : undefined}
+                  onPress={() => (tplPicked ? toggleTpl(item.id) : openTemplate(item))}
+                  onLongPress={() => (tplPicked ? toggleTpl(item.id) : setTplPicked([item.id]))}
+                >
+                  {tplPicked ? (
+                    <View style={{ paddingLeft: theme.spacing.md }}>
+                      <SelectTick checked={on} />
+                    </View>
+                  ) : null}
+                  <View style={styles.itemMain} pointerEvents="none">
+                    <ListItem
+                      title={item.name}
+                      subtitle={`${item.items.length} ${item.items.length === 1 ? "line" : "lines"}`}
+                      chevron={!tplPicked}
+                    />
+                  </View>
+                </Pressable>
               </View>
-            ) : undefined
-          }
-          renderItem={({ item }) => (
-            <View
-              style={[
-                styles.itemRow,
-                { backgroundColor: theme.colors.surface1 },
-              ]}
-            >
-              <ListItem
-                style={styles.itemMain}
-                title={item.name}
-                subtitle={`${item.items.length} ${item.items.length === 1 ? "line" : "lines"}`}
-                onPress={() => openTemplate(item)}
-              />
-              <IconButton
-                icon={
-                  <AppIcon name="delete" size={22} color={theme.colors.error} />
-                }
-                accessibilityLabel={`Delete ${item.name}`}
-                onPress={() => setPendingDelete(item)}
-              />
-            </View>
-          )}
+            );
+          }}
         />
       )}
-      <FAB
-        label="Add template"
-        extended
-        icon={<AppIcon name="add" size={22} color={theme.colors.onPrimary} />}
-        onPress={() => openTemplate(null)}
-      />
+      {tplPicked ? (
+        <SelectionBar
+          count={tplPickedIds.length}
+          actions={[{ label: "Delete", variant: "danger", onPress: () => setConfirmBulk(true) }]}
+        />
+      ) : (
+        <FAB
+          label="Add template"
+          extended
+          icon={<AppIcon name="add" size={22} color={theme.colors.onPrimary} />}
+          onPress={() => openTemplate(null)}
+        />
+      )}
       <ConfirmModal
-        visible={!!pendingDelete}
-        title="Delete template?"
-        message={`"${pendingDelete?.name ?? ""}" will be removed. Existing bills are not changed.`}
+        visible={confirmBulk}
+        title={`Delete ${tplPickedIds.length} templates?`}
+        message="They will be removed. Existing bills are not changed."
         confirmLabel="Delete"
         variant="destructive"
-        onCancel={() => setPendingDelete(null)}
+        onCancel={() => setConfirmBulk(false)}
         onConfirm={() => {
-          const target = pendingDelete;
-          setPendingDelete(null);
-          if (target)
-            void run(
-              () => BillTemplateRepository.delete(target.id),
-              "Template removed.",
-              "Could not remove template.",
-            );
-        }}
-      />
-      <ConfirmModal
-        visible={confirmClear}
-        title="Clear all templates?"
-        message="Every template and its lines will be removed. Existing bills are not changed."
-        confirmLabel="Clear all"
-        variant="destructive"
-        onCancel={() => setConfirmClear(false)}
-        onConfirm={() => {
-          setConfirmClear(false);
+          setConfirmBulk(false);
+          const ids = tplPickedIds;
+          setTplPicked(null);
           void run(
-            () => BillTemplateRepository.clearAll(),
-            "Templates cleared.",
-            "Could not clear templates.",
+            async () => {
+              for (const id of ids) await BillTemplateRepository.delete(id);
+            },
+            "Templates removed.",
+            "Could not remove templates.",
           );
         }}
       />
@@ -515,6 +531,7 @@ export const AreaTemplatesScreen: React.FC<Props> = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   emptyContent: { flexGrow: 1, justifyContent: "center" },
+  card: { overflow: "hidden", borderWidth: 1.5 },
   itemRow: { flexDirection: "row", alignItems: "center" },
   itemMain: { flex: 1 },
   linesHeader: {

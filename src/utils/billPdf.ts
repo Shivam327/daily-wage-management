@@ -1,3 +1,4 @@
+import { format } from "date-fns";
 import type { Bill, BillArea, BillItem, Site } from "@/models";
 import { billDue, billFeet, billPoints, extraTotal, labourTotal, lineAmount, romanNumeral, summaryRows } from "./billMath";
 import { formatBillMoney as formatMoney, formatDateLong, round2 } from "./formatters";
@@ -82,6 +83,10 @@ export const buildBillHtml = ({
   const u2 = escapeHtml(labels.measure2Unit);
   const points = billPoints(areas, items);
   const feet = billFeet(areas, items);
+  // Only print the measure columns the bill actually uses (always keep one).
+  const showFt = feet > 0;
+  const showPts = points > 0 || !showFt;
+  const col = (show: boolean, html: string): string => (show ? html : "");
   const labour = labourTotal(areas, items);
   const isQuote = bill.docType === "quotation";
   const extras = extraTotal(items);
@@ -102,7 +107,7 @@ export const buildBillHtml = ({
           n += 1;
           const pts = i.kind === "point" ? num(i.qty) : "";
           const ft = i.kind === "foot" ? num(i.feet ?? 0) : "";
-          return `<tr><td>${n}</td><td>${escapeHtml(i.name)}</td><td class="n">${pts}</td><td class="n">${ft}</td><td class="n">${i.rate > 0 ? formatMoney(i.rate) : ""}</td><td class="n">${formatMoney(lineAmount(i))}</td></tr>`;
+          return `<tr><td>${n}</td><td>${escapeHtml(i.name)}</td>${col(showPts, `<td class="n">${pts}</td>`)}${col(showFt, `<td class="n">${ft}</td>`)}<td class="n">${i.rate > 0 ? formatMoney(i.rate) : ""}</td><td class="n">${formatMoney(lineAmount(i))}</td></tr>`;
         })
         .join("");
       const rep = r.repeatCount > 1;
@@ -110,7 +115,7 @@ export const buildBillHtml = ({
       const ptsCell = rep ? `${num(r.pointsEach)} ${u1} &times; ${r.repeatCount} = ${num(r.pointsTotal)}` : num(r.pointsTotal);
       const eachAmt = round2(r.amountTotal / r.repeatCount);
       const amtCell = rep ? `${formatMoney(eachAmt)} &times; ${r.repeatCount} = ${formatMoney(r.amountTotal)}` : formatMoney(r.amountTotal);
-      return `<div class="sec"><h2>${romanNumeral(idx + 1)}. ${escapeHtml(r.name)}${badge}</h2><table><tr><th style="width:36px">Sr</th><th>Item</th><th class="n">${l1}</th><th class="n">${l2}</th><th class="n">Rate</th><th class="n">Amount</th></tr>${rows}<tr class="tot"><td colspan="2" class="n">Total ${l1.toLowerCase()}</td><td class="n">${ptsCell}</td><td class="n">${num(r.feetTotal)}</td><td></td><td class="n">${amtCell}</td></tr></table></div>`;
+      return `<div class="sec"><h2>${romanNumeral(idx + 1)}. ${escapeHtml(r.name)}${badge}</h2><table><tr><th style="width:36px">Sr</th><th>Item</th>${col(showPts, `<th class="n">${l1}</th>`)}${col(showFt, `<th class="n">${l2}</th>`)}<th class="n">Rate</th><th class="n">Amount</th></tr>${rows}<tr class="tot"><td colspan="2" class="n">Total ${l1.toLowerCase()}</td>${col(showPts, `<td class="n">${ptsCell}</td>`)}${col(showFt, `<td class="n">${num(r.feetTotal)}</td>`)}<td></td><td class="n">${amtCell}</td></tr></table></div>`;
     })
     .join("");
 
@@ -125,27 +130,31 @@ export const buildBillHtml = ({
     : "";
 
   const summary = sections.length
-    ? `<div class="sec"><h2>Summary</h2><table><tr><th style="width:36px">Sr</th><th>Section</th><th class="n">Total ${l1.toLowerCase()}</th><th class="n">${l2}</th><th class="n">Amount</th></tr>${sections
+    ? `<div class="sec"><h2>Summary</h2><table><tr><th style="width:36px">Sr</th><th>Section</th>${col(showPts, `<th class="n">Total ${l1.toLowerCase()}</th>`)}${col(showFt, `<th class="n">${l2}</th>`)}<th class="n">Amount</th></tr>${sections
         .map(
           (r, k) =>
-            `<tr><td>${k + 1}</td><td>${romanNumeral(k + 1)} &mdash; ${escapeHtml(r.name)}${r.repeatCount > 1 ? ` (${num(r.pointsEach)} ${u1} &times; ${r.repeatCount})` : ""}</td><td class="n">${num(r.pointsTotal)}</td><td class="n">${num(r.feetTotal)}</td><td class="n">${formatMoney(r.amountTotal)}</td></tr>`,
+            `<tr><td>${k + 1}</td><td>${romanNumeral(k + 1)} &mdash; ${escapeHtml(r.name)}${r.repeatCount > 1 ? ` (${num(r.pointsEach)} ${u1} &times; ${r.repeatCount})` : ""}</td>${col(showPts, `<td class="n">${num(r.pointsTotal)}</td>`)}${col(showFt, `<td class="n">${num(r.feetTotal)}</td>`)}<td class="n">${formatMoney(r.amountTotal)}</td></tr>`,
         )
-        .join("")}<tr class="tot"><td colspan="2" class="n">Grand total</td><td class="n">${num(points)}</td><td class="n">${num(feet)} ${u2}</td><td class="n">${formatMoney(labour)}</td></tr></table></div>`
+        .join("")}<tr class="tot"><td colspan="2" class="n">Grand total</td>${col(showPts, `<td class="n">${num(points)}</td>`)}${col(showFt, `<td class="n">${num(feet)} ${u2}</td>`)}<td class="n">${formatMoney(labour)}</td></tr></table></div>`
     : "";
 
   const amount = `<table class="amount">
 <tr><td>Labour total</td><td class="n">${formatMoney(labour)}</td></tr>
 ${extras > 0 ? `<tr><td>Extra work</td><td class="n">${formatMoney(extras)}</td></tr>` : ""}
 <tr class="grand"><td>Total</td><td class="n">${formatMoney(total)}</td></tr>
-${isQuote ? "" : `<tr><td>Paid</td><td class="n">${formatMoney(paid)}</td></tr>
+${isQuote || paid <= 0 ? "" : `<tr><td>Paid</td><td class="n">${formatMoney(paid)}</td></tr>
 <tr class="due"><td>Balance due</td><td class="n">${formatMoney(due)}</td></tr>`}</table>`;
 
+  // markSent stamps sentAt and updatedAt together; any later edit moves updatedAt, so the client can tell copies apart.
+  const updated = bill.sentAt && bill.updatedAt !== bill.sentAt
+    ? `<div class="muted">Updated ${escapeHtml(format(new Date(bill.updatedAt), "d MMM yyyy, h:mm a"))}</div>`
+    : "";
   const biz = business;
   const notes = bill.notes?.trim() ? `<div class="sec"><h2>Notes</h2><div>${lines(bill.notes)}</div></div>` : "";
   const note = biz.billNote?.trim() ? `<div class="foot muted">${lines(biz.billNote)}</div>` : "";
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${PDF_CSS}</style></head><body>
 <div class="head"><div><div class="biz">${escapeHtml(biz.businessName) || "&nbsp;"}</div>${biz.businessPhone ? `<div>${escapeHtml(biz.businessPhone)}</div>` : ""}${biz.businessAddress ? `<div class="muted">${lines(biz.businessAddress)}</div>` : ""}</div>
-<div class="right"><h1>${isQuote ? "QUOTATION" : "BILL"}</h1><div><b>${escapeHtml(bill.billNumber)}</b></div><div class="muted">${escapeHtml(formatDateLong(bill.billDate))}</div>${bill.title ? `<div>${escapeHtml(bill.title)}</div>` : ""}</div></div>
+<div class="right"><h1>${isQuote ? "QUOTATION" : "BILL"}</h1><div><b>${escapeHtml(bill.billNumber)}</b></div><div class="muted">${escapeHtml(formatDateLong(bill.billDate))}</div>${updated}${bill.title ? `<div>${escapeHtml(bill.title)}</div>` : ""}</div></div>
 <div class="sec"><h2>${isQuote ? "Quotation for" : "Bill to"}</h2><div><b>${escapeHtml(site.clientName)}</b></div>${site.clientPhone ? `<div>${escapeHtml(site.clientPhone)}</div>` : ""}<div>Site: ${escapeHtml(site.name)}</div>${site.address ? `<div class="muted">${lines(site.address)}</div>` : ""}</div>
 ${areaTables}${extraSection}${summary}${amount}
 ${notes}${note}

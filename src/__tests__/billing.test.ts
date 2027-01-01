@@ -116,6 +116,22 @@ describe("billMath", () => {
     expect(deriveBillStatus("sent", 0, 0)).toBe("sent");
   });
 
+  it("phone end-to-end scenario: Bathroom x2 (3 pts @100, 10 ft @20) + 150 extra", () => {
+    const areas = [mkArea("bath", 2)];
+    const items = [
+      { ...mkItem("bath", "point", 3, "sw"), rate: 100 },
+      { ...mkItem("bath", "foot", 10, "wire"), rate: 20 },
+      mkItem("bath", "extra", 150, "ex"),
+    ];
+    expect(billPoints(areas, items)).toBe(6);
+    expect(billFeet(areas, items)).toBe(20);
+    expect(billTotal(areas, items)).toBe(1150);
+    expect(deriveBillStatus("sent", 1150, 500)).toBe("part_paid");
+    expect(billDue(1150, 1150)).toBe(0);
+    expect(deriveBillStatus("sent", 1150, 1250)).toBe("paid");
+    expect(billDue(1150, 1250)).toBe(-100);
+  });
+
   it("numbers bills per year, ignoring malformed", () => {
     expect(nextBillNumber([], 2026)).toBe("B-2026-001");
     expect(nextBillNumber(["B-2026-001", "B-2026-004", "B-2025-099", "junk", "B-2026-x"], 2026)).toBe("B-2026-005");
@@ -320,7 +336,7 @@ describe("BillService guards", () => {
     const made = jest.spyOn(BillRepository, "create").mockResolvedValue();
     const replace = jest.spyOn(BillRepository, "replaceAreasAndItemsRaw").mockResolvedValue();
     const id = await BillService.convertQuotationToBill("q");
-    expect(next).toHaveBeenCalledWith(2026, "bill");
+    expect(next).toHaveBeenCalledWith(new Date().getFullYear(), "bill");
     expect(made.mock.calls[0][0]).toMatchObject({ id, docType: "bill", sourceId: "q", status: "draft" });
     const [, areas, items] = replace.mock.calls[0];
     expect(items[0]).toMatchObject({ qty: 3, rate: 9, areaId: areas[0].id });

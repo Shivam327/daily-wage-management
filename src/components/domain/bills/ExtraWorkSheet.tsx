@@ -1,4 +1,4 @@
-import { FormField, FormSheet } from "@/components";
+import { AppButton, FormField, FormSheet } from "@/components";
 import type { BillItem } from "@/models";
 import { useAppTheme } from "@/theme";
 import React, { useEffect, useState } from "react";
@@ -14,10 +14,11 @@ interface Props {
   visible: boolean;
   initial?: BillItem | null;
   onClose: () => void;
+  onDelete?: () => void; // shown when editing
   onSubmit: (input: ExtraWorkInput) => void;
 }
 
-export const ExtraWorkSheet: React.FC<Props> = ({ visible, initial, onClose, onSubmit }) => {
+export const ExtraWorkSheet: React.FC<Props> = ({ visible, initial, onClose, onSubmit, onDelete }) => {
   const { theme } = useAppTheme();
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
@@ -45,6 +46,7 @@ export const ExtraWorkSheet: React.FC<Props> = ({ visible, initial, onClose, onS
         <FormField label="Description" inputProps={{ value: name, onChangeText: setName, placeholder: "e.g. Extra wiring for pantry" }} />
         <FormField label="Quantity note (optional)" inputProps={{ value: note, onChangeText: setNote, placeholder: "e.g. 2 days, 30 m" }} />
         <FormField label="Fixed amount (optional)" prefix="₹" inputProps={{ value: amount, onChangeText: setAmount, keyboardType: "decimal-pad" }} />
+        {initial && onDelete ? <AppButton title="Delete extra work" variant="dangerOutline" style={{ alignSelf: "stretch" }} onPress={onDelete} /> : null}
       </View>
     </FormSheet>
   );

@@ -148,6 +148,10 @@ const runInitialSchema = async () => {
   await executeSql(
     "CREATE INDEX IF NOT EXISTS idx_attendance_site_date ON attendance (siteId, date);",
   );
+  // Home / Attendance filter by date alone; no other attendance index leads with date.
+  await executeSql(
+    "CREATE INDEX IF NOT EXISTS idx_attendance_date ON attendance (date);",
+  );
 
   // site_income
   await executeSql(

@@ -13,7 +13,7 @@ import { useAppTheme } from "@/theme/ThemeProvider";
 import type { Theme } from "@/theme/theme";
 import { AppText } from "@/components/ui/AppText";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dangerOutline";
 export type ButtonSize = "sm" | "md" | "lg";
 
 type Props = Omit<PressableProps, "style" | "children"> & {
@@ -115,6 +115,12 @@ const getButtonColors = (theme: Theme, variant: ButtonVariant) => {
         backgroundColor: theme.colors.error,
         borderColor: theme.colors.error,
         textColor: theme.colors.surface1,
+      };
+    case "dangerOutline": // destructive but secondary: outlined, not filled
+      return {
+        backgroundColor: theme.colors.surface1,
+        borderColor: theme.colors.error,
+        textColor: theme.colors.error,
       };
     case "primary":
     default:
